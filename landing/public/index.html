@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ennovius Solutions — HVAC Validation, Instrument Calibration & GMP Compliance Services</title>
+<meta name="description" content="Ennovius Solutions Pvt. Ltd., Vasai — on-site HVAC validation, instrument calibration, temperature & RH mapping, compressed air / N₂ validation, pure steam testing and CSV / PLC validation for pharma plants, hospitals and labs." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230B3C6F'/><path d='M9 8h14v3.5H13v3h8.5V18H13v3h10v3.5H9z' fill='%2314C2AE'/></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+<style>
+  :root { --navy:#0B3C6F; --navy2:#072a4f; --teal:#0E9F8E; --teal2:#14C2AE; --ink:#0f1b2a; --muted:#5d6b7b; --bg:#f4f7fb; --line:#e2e8f0; }
+  * { box-sizing:border-box; } html { scroll-behavior:smooth; }
+  body { margin:0; font-family:Inter,system-ui,sans-serif; color:var(--ink); background:#fff; line-height:1.55; -webkit-font-smoothing:antialiased; }
+  a { color:inherit; text-decoration:none; }
+  .wrap { max-width:1180px; margin:0 auto; padding:0 22px; }
+  h1,h2,h3 { font-family:'Space Grotesk',Inter,sans-serif; letter-spacing:-.01em; line-height:1.15; margin:0; }
+  .btn { display:inline-flex; align-items:center; gap:8px; padding:13px 22px; border-radius:10px; font-weight:600; border:1.5px solid transparent; cursor:pointer; font-size:15px; transition:.15s; }
+  .btn.pri { background:var(--teal); color:#fff; } .btn.pri:hover { background:#0b8a7b; }
+  .btn.ghost { border-color:rgba(255,255,255,.4); color:#fff; } .btn.ghost:hover { background:rgba(255,255,255,.08); }
+  .btn.out { border-color:var(--navy); color:var(--navy); }
+  /* nav */
+  header { position:sticky; top:0; z-index:40; background:rgba(255,255,255,.95); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; align-items:center; height:68px; gap:26px; }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:800; letter-spacing:.12em; color:var(--navy); font-size:17px; }
+  .logo i { width:34px; height:34px; border-radius:8px; background:var(--navy); display:grid; place-items:center; color:var(--teal2); font-style:normal; letter-spacing:0; }
+  nav { display:flex; gap:22px; margin-left:auto; font-size:14.5px; color:var(--muted); font-weight:500; } nav a:hover { color:var(--navy); }
+  .hdr-cta { display:flex; gap:10px; } .hdr-cta .btn { padding:9px 15px; font-size:14px; }
+  .menu { display:none; margin-left:auto; background:none; border:0; font-size:24px; }
+  @media (max-width:900px) { nav, .hdr-cta .out { display:none; } .menu { display:block; } nav.open { display:flex; flex-direction:column; position:absolute; top:68px; left:0; right:0; background:#fff; padding:16px 22px; border-bottom:1px solid var(--line); } }
+  /* hero */
+  .hero { background:radial-gradient(1000px 500px at 85% -10%, rgba(20,194,174,.35), transparent 60%), linear-gradient(135deg,var(--navy2),var(--navy) 55%,#0d5a7e); color:#fff; padding:86px 0 96px; overflow:hidden; position:relative; }
+  .hero .grid { display:grid; grid-template-columns:1.15fr .85fr; gap:48px; align-items:center; }
+  .eyebrow { display:inline-flex; gap:8px; align-items:center; font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--teal2); background:rgba(20,194,174,.12); border:1px solid rgba(20,194,174,.35); padding:6px 12px; border-radius:30px; }
+  .hero h1 { font-size:clamp(34px,5vw,56px); margin:18px 0 16px; }
+  .hero h1 span { color:var(--teal2); }
+  .hero p.lead { font-size:18px; color:#cfe0f1; max-width:580px; }
+  .hero .ctas { display:flex; gap:12px; margin-top:28px; flex-wrap:wrap; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:28px; } .chips span { font-size:13px; padding:6px 11px; border-radius:20px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.14); color:#dbe9f6; }
+  .card-cert { background:#fff; color:var(--ink); border-radius:16px; padding:22px; box-shadow:0 30px 80px rgba(0,0,0,.35); transform:rotate(1.5deg); }
+  .card-cert .h { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); padding-bottom:10px; margin-bottom:12px; }
+  .card-cert table { width:100%; font-size:12.5px; border-collapse:collapse; } .card-cert td { padding:6px 4px; border-bottom:1px solid #eef2f6; } .card-cert td:last-child { text-align:right; font-weight:600; color:var(--teal); }
+  .qr { width:64px; height:64px; background:repeating-conic-gradient(var(--navy) 0 25%, #fff 0 50%) 0 0/16px 16px; border-radius:6px; border:4px solid #fff; outline:1px solid var(--line); }
+  .stamp { display:inline-block; font-size:11px; font-weight:700; color:var(--teal); border:2px solid var(--teal); padding:3px 8px; border-radius:6px; transform:rotate(-6deg); }
+  @media (max-width:900px) { .hero .grid { grid-template-columns:1fr; } .card-cert { transform:none; } }
+  /* sections */
+  section { padding:84px 0; } .alt { background:var(--bg); }
+  .sh { max-width:720px; margin-bottom:42px; } .sh .k { color:var(--teal); font-weight:700; font-size:13px; letter-spacing:.1em; text-transform:uppercase; } .sh h2 { font-size:clamp(28px,3.4vw,40px); margin:10px 0 12px; color:var(--navy); } .sh p { color:var(--muted); font-size:16.5px; margin:0; }
+  .services { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+  .svc { background:#fff; border:1px solid var(--line); border-radius:14px; padding:24px; transition:.2s; position:relative; overflow:hidden; }
+  .svc:hover { transform:translateY(-3px); box-shadow:0 14px 40px rgba(11,60,111,.1); border-color:#cbd8e6; }
+  .svc .ic { width:46px; height:46px; border-radius:11px; display:grid; place-items:center; background:#e6f6f4; color:var(--teal); font-size:22px; margin-bottom:14px; }
+  .svc h3 { font-size:19px; color:var(--navy); margin-bottom:8px; } .svc p { color:var(--muted); margin:0 0 12px; font-size:14.5px; }
+  .svc ul { margin:0; padding-left:18px; font-size:13.5px; color:#334155; } .svc li { margin:3px 0; }
+  .svc .std { position:absolute; top:22px; right:20px; font-size:11px; color:var(--muted); font-weight:600; }
+  @media (max-width:980px) { .services { grid-template-columns:1fr 1fr; } } @media (max-width:640px) { .services { grid-template-columns:1fr; } }
+  .why { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; }
+  .why div { padding:22px; border-radius:14px; background:#fff; border:1px solid var(--line); } .why b { display:block; font-size:16px; color:var(--navy); margin:8px 0 6px; } .why p { margin:0; color:var(--muted); font-size:14px; } .why .n { font-family:'Space Grotesk'; font-size:30px; color:var(--teal); font-weight:700; }
+  @media (max-width:980px) { .why { grid-template-columns:1fr 1fr; } }
+  .flow { display:flex; gap:0; flex-wrap:wrap; counter-reset:s; }
+  .flow div { flex:1 1 150px; padding:18px 16px 18px 0; position:relative; } .flow div::before { counter-increment:s; content:counter(s); display:grid; place-items:center; width:34px; height:34px; border-radius:50%; background:var(--navy); color:#fff; font-weight:700; margin-bottom:10px; }
+  .flow div::after { content:''; position:absolute; top:35px; left:40px; right:8px; border-top:2px dashed #b9c9da; } .flow div:last-child::after { display:none; }
+  .flow b { display:block; color:var(--navy); } .flow span { font-size:13.5px; color:var(--muted); }
+  .inds { display:flex; flex-wrap:wrap; gap:10px; } .inds span { padding:10px 16px; border-radius:30px; background:#fff; border:1px solid var(--line); font-weight:500; }
+  .portal { background:linear-gradient(120deg,var(--navy),#0d5a7e); color:#fff; border-radius:20px; padding:44px; display:grid; grid-template-columns:1.2fr .8fr; gap:30px; align-items:center; }
+  .portal h2 { font-size:32px; margin-bottom:10px; } .portal p { color:#cfe0f1; } .portal ul { padding-left:18px; color:#dbe9f6; }
+  .verify { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); border-radius:14px; padding:20px; }
+  .verify input { width:100%; padding:12px; border-radius:9px; border:0; margin:10px 0; font:inherit; }
+  @media (max-width:860px) { .portal { grid-template-columns:1fr; padding:28px; } }
+  /* contact */
+  .contact { display:grid; grid-template-columns:.9fr 1.1fr; gap:36px; }
+  form.enq { background:#fff; border:1px solid var(--line); border-radius:16px; padding:28px; box-shadow:0 20px 50px rgba(11,60,111,.08); }
+  form.enq .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; } form.enq label { display:block; font-size:13px; font-weight:600; color:#334155; margin:12px 0 5px; }
+  form.enq input, form.enq select, form.enq textarea { width:100%; padding:11px 12px; border:1px solid #cfd8e3; border-radius:9px; font:inherit; background:#fff; } form.enq input:focus, form.enq textarea:focus { outline:2px solid #bfe6e0; border-color:var(--teal); }
+  .svcpick { display:flex; flex-wrap:wrap; gap:7px; } .svcpick label { margin:0 !important; font-weight:500 !important; padding:7px 11px; border:1px solid #cfd8e3; border-radius:20px; cursor:pointer; font-size:13px !important; } .svcpick input { display:none; } .svcpick label:has(input:checked) { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .msg { margin-top:12px; padding:12px; border-radius:9px; display:none; } .msg.ok { background:#e4f6ee; color:#12643f; display:block; } .msg.err { background:#fdecea; color:#a12c20; display:block; }
+  .info p { margin:8px 0; color:#334155; } .info b { color:var(--navy); }
+  @media (max-width:860px) { .contact { grid-template-columns:1fr; } form.enq .row { grid-template-columns:1fr; } }
+  footer { background:var(--navy2); color:#9db8d4; padding:34px 0; font-size:14px; } footer .wrap { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; } footer a:hover { color:#fff; }
+  .wa { position:fixed; right:18px; bottom:18px; z-index:50; width:56px; height:56px; border-radius:50%; background:#25D366; display:grid; place-items:center; box-shadow:0 10px 30px rgba(0,0,0,.25); color:#fff; font-size:26px; }
+  .reveal { opacity:0; transform:translateY(16px); transition:.6s ease; } .reveal.in { opacity:1; transform:none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a href="#" class="logo"><i>E</i>ENNOVIUS</a>
+    <nav id="nav"><a href="#services">Services</a><a href="#why">Why us</a><a href="#process">Process</a><a href="#portal">Client Portal</a><a href="#contact">Contact</a></nav>
+    <div class="hdr-cta"><a class="btn out" href="__CRM_URL__/portal">Client login</a><a class="btn pri" href="#contact">Get a quote</a></div>
+    <button class="menu" onclick="document.getElementById('nav').classList.toggle('open')" aria-label="Menu">☰</button>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap grid">
+    <div>
+      <span class="eyebrow">● GMP · WHO · ISO 14644 compliant services</span>
+      <h1>Validation & calibration your <span>auditors trust</span>.</h1>
+      <p class="lead">Ennovius Solutions delivers on-site HVAC validation, instrument calibration and utility qualification for pharma plants, hospitals and laboratories — with traceable master instruments and audit-ready, QR-verified reports.</p>
+      <div class="ctas"><a href="#contact" class="btn pri">Request a site survey →</a><a href="#services" class="btn ghost">Explore services</a></div>
+      <div class="chips"><span>HVAC Validation</span><span>Instrument Calibration</span><span>Temp & RH Mapping</span><span>Compressed Air / N₂</span><span>Pure Steam Test</span><span>CSV / PLC Validation</span></div>
+    </div>
+    <div class="card-cert reveal">
+      <div class="h"><b style="color:var(--navy);letter-spacing:.1em">ENNOVIUS</b><span class="stamp">QA APPROVED</span></div>
+      <div style="font-size:12px;color:var(--muted)">HVAC VALIDATION REPORT · FILTER INTEGRITY (PAO)</div>
+      <div style="font-weight:700;margin:4px 0 10px">Certificate ENV/HV/26-27/0412</div>
+      <table>
+        <tr><td>HEPA F1 — max leak 0.002 %</td><td>Complies</td></tr>
+        <tr><td>HEPA F2 — max leak 0.004 %</td><td>Complies</td></tr>
+        <tr><td>HEPA F3 — max leak 0.003 %</td><td>Complies</td></tr>
+        <tr><td>Acceptance ≤ 0.01 % · ISO 14644-3</td><td></td></tr>
+      </table>
+      <div style="display:flex;justify-content:space-between;align-items:end;margin-top:14px">
+        <div style="font-size:12px;color:var(--muted)">Instruments: NABL-traceable<br/>Next due: printed on every report</div>
+        <div style="text-align:center"><div class="qr"></div><div style="font-size:10px;color:var(--muted)">Scan to verify</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="services">
+  <div class="wrap">
+    <div class="sh reveal"><div class="k">What we do</div><h2>Six service lines. One accountable partner.</h2><p>From clean-room qualification to calibration of every gauge on your floor — tested on site by trained engineers, reviewed by QA, certified in GMP format.</p></div>
+    <div class="services">
+      <div class="svc reveal"><span class="std">ISO 14644 · WHO TRS 961</span><div class="ic">🌬️</div><h3>HVAC Validation</h3><p>Clean rooms, OTs, AHUs and classified areas.</p><ul><li>Air velocity & air changes (ACPH)</li><li>HEPA filter integrity (PAO / DOP)</li><li>Non-viable particle count</li><li>Recovery, differential pressure, airflow pattern</li><li>Lux & sound levels</li></ul></div>
+      <div class="svc reveal"><span class="std">NABL-traceable</span><div class="ic">🎯</div><h3>Instrument Calibration</h3><p>On-site calibration with as-found / as-left data.</p><ul><li>Pressure, vacuum & Magnehelic / DP gauges</li><li>Temperature sensors, indicators, data loggers</li><li>RH sensors & hygrometers</li><li>Weighing balances (OIML R76)</li></ul></div>
+      <div class="svc reveal"><span class="std">WHO TRS 961 Annex 9</span><div class="ic">🌡️</div><h3>Temperature & RH Mapping</h3><p>Cold rooms, warehouses, stability chambers, vehicles.</p><ul><li>Logger placement as per layout</li><li>24 / 48 / 72-hour studies</li><li>Min / max / mean & excursion analysis</li><li>Hot & cold spot identification</li></ul></div>
+      <div class="svc reveal"><span class="std">ISO 8573-1</span><div class="ic">🫧</div><h3>Compressed Air / N₂</h3><p>Point-of-use quality for product-contact gases.</p><ul><li>Dew point & moisture</li><li>Particle count & oil content</li><li>CO, CO₂ and purity</li><li>Microbial sampling support</li></ul></div>
+      <div class="svc reveal"><span class="std">BS EN 285 · HTM 2010</span><div class="ic">♨️</div><h3>Pure Steam Test</h3><p>Steam quality for sterilizers and autoclaves.</p><ul><li>Dryness value</li><li>Non-condensable gases (NCG)</li><li>Superheat</li><li>Equipment validation: LAF, BSC, pass box</li></ul></div>
+      <div class="svc reveal"><span class="std">GAMP 5 · 21 CFR Part 11</span><div class="ic">🖥️</div><h3>CSV / PLC Validation</h3><p>Computerised systems and automation.</p><ul><li>URS, risk assessment, traceability</li><li>IQ / OQ / PQ protocols & execution</li><li>Audit trail, access & data-integrity checks</li><li>Backup / restore verification</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="why">
+  <div class="wrap">
+    <div class="sh reveal"><div class="k">Why Ennovius</div><h2>Built for audits, not just for paperwork.</h2><p>Every report is designed to stand up to USFDA, WHO and state FDA inspections.</p></div>
+    <div class="why">
+      <div class="reveal"><span class="n">01</span><b>Traceable masters</b><p>Our reference instruments are NABL-calibrated. Expired masters are locked out of our system — they can never be used on your job.</p></div>
+      <div class="reveal"><span class="n">02</span><b>Maker–checker QA</b><p>Raw data is reviewed by an independent QA reviewer before any certificate is issued. Calculations are automated — no manual maths errors.</p></div>
+      <div class="reveal"><span class="n">03</span><b>QR-verified reports</b><p>Each certificate carries a QR code that confirms it is genuine. Re-issues keep version history with reasons.</p></div>
+      <div class="reveal"><span class="n">04</span><b>Never miss a due date</b><p>We track the validity of every room and instrument and remind you 60, 30 and 15 days before re-validation is due.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="process">
+  <div class="wrap">
+    <div class="sh reveal"><div class="k">How it works</div><h2>From enquiry to certificate — in one clear chain.</h2></div>
+    <div class="flow reveal">
+      <div><b>Enquiry</b><span>Call, WhatsApp or the form below</span></div>
+      <div><b>Site survey</b><span>Rooms, filters, equipment & instruments counted</span></div>
+      <div><b>Quotation</b><span>Transparent, rate-card based, GST-ready</span></div>
+      <div><b>Scheduled visit</b><span>Engineer + calibrated kit, confirmed in advance</span></div>
+      <div><b>Testing on site</b><span>Readings, photos and your sign-off</span></div>
+      <div><b>QA review</b><span>Independent check against acceptance limits</span></div>
+      <div><b>Certificates</b><span>PDF + QR, on email, WhatsApp & portal</span></div>
+    </div>
+    <div style="margin-top:36px" class="reveal"><div class="sh" style="margin-bottom:16px"><div class="k">Industries</div></div>
+      <div class="inds"><span>💊 Pharmaceutical OSD & injectables</span><span>🏥 Hospitals & operation theatres</span><span>🧪 QC / micro & R&D labs</span><span>🧬 Biotech</span><span>❄️ Cold chain & warehouses</span><span>🩺 Medical devices</span><span>🍼 Food & nutraceuticals</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="portal">
+  <div class="wrap">
+    <div class="portal reveal">
+      <div>
+        <h2>Your audit file, online 24×7.</h2>
+        <p>Every Ennovius client gets a Client Portal login.</p>
+        <ul><li>Download any certificate — or all of them as a ZIP for audit</li><li>See what is due and overdue, site by site</li><li>Approve quotations and confirm visit dates online</li><li>View invoices and raise service requests</li></ul>
+        <a class="btn pri" href="__CRM_URL__/portal" style="margin-top:10px">Open Client Portal →</a>
+      </div>
+      <div class="verify">
+        <b>Verify a certificate</b>
+        <div style="font-size:13.5px;color:#cfe0f1">Scan the QR on any Ennovius report, or enter its verification code.</div>
+        <input id="vcode" placeholder="Verification code (from the QR link)" />
+        <button class="btn pri" style="width:100%;justify-content:center" onclick="var c=document.getElementById('vcode').value.trim().split('/').pop();if(c)location.href='__CRM_URL__/verify/'+encodeURIComponent(c)">Verify</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="contact">
+  <div class="wrap contact">
+    <div class="info reveal">
+      <div class="sh" style="margin-bottom:18px"><div class="k">Contact</div><h2>Tell us about your site.</h2><p>Share what needs validating or calibrating — we'll call you back with a survey slot and a clear quotation.</p></div>
+      <p><b>Ennovius Solutions Pvt. Ltd.</b></p>
+      <p>📍 Gala No.28, Pilot Industrial Estate, Navghar, Vasai (E) – 401208, Maharashtra</p>
+      <p>📞 <a href="tel:+919970406080">+91 99704 06080</a></p>
+      <p>💬 <a href="https://wa.me/919970406080?text=Hello%20Ennovius%2C%20I%20need%20a%20quote%20for%20" target="_blank" rel="noopener">WhatsApp us</a></p>
+      <p style="color:var(--muted);font-size:14px">GSTIN 27AAJCE4896N1ZQ · Service area: Maharashtra, Gujarat, Daman, Silvassa and pan-India on request.</p>
+    </div>
+    <form class="enq reveal" id="enq">
+      <h3 style="color:var(--navy);font-size:22px">Request a quote / site survey</h3>
+      <div class="row"><div><label>Company *</label><input name="company" required /></div><div><label>Your name *</label><input name="name" required /></div></div>
+      <div class="row"><div><label>Mobile / WhatsApp *</label><input name="mobile" required pattern="[0-9+\s-]{10,15}" /></div><div><label>Email</label><input name="email" type="email" /></div></div>
+      <label>City / plant location</label><input name="city" />
+      <label>Services needed</label>
+      <div class="svcpick">
+        <label><input type="checkbox" name="services" value="HVAC Validation" />HVAC Validation</label>
+        <label><input type="checkbox" name="services" value="Instrument Calibration" />Instrument Calibration</label>
+        <label><input type="checkbox" name="services" value="Temp & RH Mapping" />Temp & RH Mapping</label>
+        <label><input type="checkbox" name="services" value="Compressed Air / N₂" />Compressed Air / N₂</label>
+        <label><input type="checkbox" name="services" value="Pure Steam Test" />Pure Steam Test</label>
+        <label><input type="checkbox" name="services" value="CSV / PLC Validation" />CSV / PLC</label>
+        <label><input type="checkbox" name="services" value="Equipment Validation" />LAF / BSC / Pass box</label>
+      </div>
+      <label>Scope / message</label><textarea name="message" rows="3" placeholder="e.g. 12 ISO 8 rooms + 40 pressure gauges, due next month"></textarea>
+      <button class="btn pri" style="width:100%;justify-content:center;margin-top:16px" id="sbtn">Send enquiry</button>
+      <div class="msg" id="msg"></div>
+      <p style="font-size:12px;color:var(--muted);margin:10px 0 0">We use your details only to respond to this enquiry.</p>
+    </form>
+  </div>
+</section>
+
+<footer><div class="wrap"><div>© <span id="yr"></span> Ennovius Solutions Pvt. Ltd. · Vasai (E), Maharashtra</div><div style="display:flex;gap:18px"><a href="__CRM_URL__/portal">Client Portal</a><a href="__CRM_URL__/login">Staff login</a><a href="#contact">Contact</a></div></div></footer>
+<a class="wa" href="https://wa.me/919970406080" target="_blank" rel="noopener" aria-label="WhatsApp">✆</a>
+
+<script>
+  document.getElementById('yr').textContent = new Date().getFullYear();
+  var CRM = '__CRM_URL__';
+  var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { threshold: .12 });
+  document.querySelectorAll('.reveal').forEach(function (el) { io.observe(el); });
+  document.getElementById('enq').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var f = e.target, b = document.getElementById('sbtn'), m = document.getElementById('msg');
+    var data = { company: f.company.value, name: f.name.value, mobile: f.mobile.value, email: f.email.value, city: f.city.value, message: f.message.value, source: 'Website',
+      services: Array.from(f.querySelectorAll('input[name=services]:checked')).map(function (x) { return x.value; }) };
+    b.disabled = true; b.textContent = 'Sending…'; m.className = 'msg';
+    try {
+      var r = await fetch(CRM + '/api/public/enquiry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      var j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Something went wrong');
+      m.className = 'msg ok'; m.textContent = 'Thank you! Our team will call you shortly.'; f.reset();
+    } catch (err) { m.className = 'msg err'; m.textContent = err.message + ' — or WhatsApp us on +91 99704 06080.'; }
+    b.disabled = false; b.textContent = 'Send enquiry';
+  });
+</script>
+</body>
+</html>

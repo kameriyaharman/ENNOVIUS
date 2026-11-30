@@ -1,0 +1,13 @@
+{
+  "name": "ennovius-crm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ennovius Validation & Calibration CRM — API + web CRM + client portal (MERN)",
+  "scripts": {
+    "build": "cd web && npm install --include=dev && npm run build && cd ../server && npm install --omit=dev",
+    "start": "node server/src/index.js",
+    "dev:server": "cd server && node src/index.js",
+    "dev:web": "cd web && npm run dev"
+  },
+  "engines": { "node": ">=20" }
+}
