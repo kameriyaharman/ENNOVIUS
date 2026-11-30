@@ -82,6 +82,21 @@ mongoose.connect(MONGO, { dbName: process.env.MONGO_DB || 'ennovius' }).then(asy
       await Setting.create({ key: 'seeded', value: new Date() });
     }
   }
+  // one-time, additive: give older certificates a report no. (one per job + AHU / equipment)
+  {
+    const { Certificate, Asset } = require('./models');
+    const { nextNumber } = require('./services/core');
+    const legacy = await Certificate.find({ reportNo: { $in: [null, ''] } }).sort({ issueDate: 1 }).lean();
+    const nos = {};
+    for (const c of legacy) {
+      const a = await Asset.findById(c.asset).lean();
+      const group = a && a.type === 'Room' && a.ahu ? a.ahu : (a?.tag || c.assetTag || 'ITEM');
+      const k = `${c.job}|${group}`;
+      if (!nos[k]) nos[k] = await nextNumber('report', { date: c.issueDate || new Date(), tag: String(group).replace(/\s+/g, '-') });
+      await Certificate.updateOne({ _id: c._id }, { reportNo: nos[k], reportGroup: group });
+    }
+    if (legacy.length) console.log(`report numbers given to ${legacy.length} older certificates`);
+  }
   // daily automations at 07:00 IST (01:30 UTC) + once on boot
   cron.schedule('30 1 * * *', () => dailyRun().then((r) => console.log('daily run', r)).catch(console.error));
   dailyRun().then((r) => console.log('boot run', r)).catch(console.error);
