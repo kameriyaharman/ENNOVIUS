@@ -234,7 +234,7 @@ async function reportPdf(out, { reportNo, certs, assets, client, site, job, appr
     const calc = c.reading?.calc;
     const res = c.reading?.result || {};
     const data = c.reading?.data || {};
-    if (c.template !== lastTpl && (kind === 'area' || lastTpl)) { page(); header(); lastTpl = c.template; } else if (!lastTpl) { lastTpl = c.template; y += 6; ensure(150); } else { y += 10; ensure(calc === 'nvpc' ? Math.min(650, (data.locations || []).length * 13 + 190) : calc === 'recovery' ? 260 : 130); }
+    if (c.template !== lastTpl && kind === 'area') { page(); header(); lastTpl = c.template; } else if (c.template !== lastTpl) { lastTpl = c.template; y += 10; ensure(calc === 'nvpc' ? 260 : 150); } else { y += 10; ensure(calc === 'nvpc' ? Math.min(650, (data.locations || []).length * 13 + 190) : calc === 'recovery' ? 260 : 130); }
     if (kind === 'area') roomLine(a);
     dateLine(c.testDate);
 
