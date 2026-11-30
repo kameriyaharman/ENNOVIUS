@@ -19,6 +19,27 @@ app.use(compression());
 app.use(express.json({ limit: '15mb' }));
 app.use(morgan('tiny'));
 
+// ---- Android app (APK) download, stored in MongoDB GridFS ----
+const { authenticate, roles } = require('./auth');
+const bucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'apps' });
+app.post('/api/admin/app-upload', authenticate, roles('admin'), async (req, res, next) => {
+  try {
+    const name = String(req.query.name || 'ennovius-field.apk').replace(/[^\w.-]/g, '_');
+    const old = await bucket().find({ filename: name }).toArray();
+    await new Promise((ok, fail) => req.pipe(bucket().openUploadStream(name, { metadata: { version: req.query.version || '' } })).on('finish', ok).on('error', fail));
+    for (const f of old) await bucket().delete(f._id);
+    res.json({ ok: true, name });
+  } catch (e) { next(e); }
+});
+app.get(['/download/android', '/download/ennovius-field.apk'], async (req, res) => {
+  const f = (await bucket().find({ filename: 'ennovius-field.apk' }).sort({ uploadDate: -1 }).limit(1).toArray())[0];
+  if (!f) return res.status(404).send('App not uploaded yet');
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="Ennovius-Field.apk"');
+  res.setHeader('Content-Length', f.length);
+  bucket().openDownloadStream(f._id).pipe(res);
+});
+
 app.use('/api', api);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
