@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "Ennovius Field",
+    "slug": "ennovius-field",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B3C6F"
+    },
+    "android": {
+      "package": "in.ennovius.field",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundColor": "#0B3C6F"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Ennovius uses your location to record site check-in for attendance."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Ennovius uses the camera to scan asset QR tags and take test photos."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Ennovius uses the camera to take photos of test printouts and bills."
+        }
+      ]
+    ],
+    "extra": {
+      "apiUrl": "https://crm-production-06cd321c.up.railway.app"
+    }
+  }
+}

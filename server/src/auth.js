@@ -24,7 +24,7 @@ const MATRIX = {
   amc:          { admin: 'full', sales: 'full', ops: 'view', accounts: 'view' },
   expenses:     { admin: 'full', ops: 'full', engineer: 'own', accounts: 'full' },
   documents:    { admin: 'full', sales: 'view', ops: 'view', engineer: 'view', qa: 'full', accounts: 'view' },
-  requests:     { admin: 'full', sales: 'full', ops: 'full', client: 'own' },
+  requests:     { admin: 'full', sales: 'full', ops: 'full', client: 'own', engineer: 'own' },
   users:        { admin: 'full', ops: 'view' },
   settings:     { admin: 'full', qa: 'view', sales: 'view', ops: 'view', accounts: 'view', engineer: 'view' },
   activity:     { admin: 'view', qa: 'view' },

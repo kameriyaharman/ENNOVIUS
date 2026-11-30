@@ -750,9 +750,9 @@ api.use('/expenses', crud(M.Expense, 'expenses', {
 }));
 api.use('/documents', crud(M.Document, 'documents', { search: ['docNo', 'title'], sort: { docNo: 1 } }));
 api.use('/requests', crud(M.Request, 'requests', {
-  populate: [{ path: 'client', select: 'name' }, { path: 'by', select: 'name' }], clientCanCreate: true, scope: (req) => own(req),
-  forceOnCreate: (req) => (isClient(req) ? { client: req.user.client, by: req.user._id, status: 'Open' } : {}),
-  afterCreate: async (r, req) => { if (isClient(req)) { await notifyRole('sales', 'Client portal request', `${r.type}: ${r.details}`); } },
+  populate: [{ path: 'client', select: 'name' }, { path: 'by', select: 'name' }], clientCanCreate: true, scope: (req) => (req.user.role === 'engineer' ? { by: req.user._id } : own(req)),
+  forceOnCreate: (req) => (isClient(req) ? { client: req.user.client, by: req.user._id, status: 'Open' } : { by: req.user._id }),
+  afterCreate: async (r, req) => { if (isClient(req)) await notifyRole('sales', 'Client portal request', `${r.type}: ${r.details}`); else if (req.user.role === 'engineer') await notifyRole('ops', r.type, r.details); },
 }));
 api.get('/activity', can('activity'), ah(async (req, res) => {
   const f = {};

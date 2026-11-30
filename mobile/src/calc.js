@@ -1,0 +1,139 @@
+// Test-template calculations. The mobile app runs the same maths for instant
+// feedback; the server re-runs it on submit so the stored result is authoritative.
+
+const ISO_LIMITS = { // particles / m3  (ISO 14644-1:2015, Table 1)
+  'ISO 5': { '0.5': 3520, '5.0': null },
+  'ISO 6': { '0.5': 35200, '5.0': 293 },
+  'ISO 7': { '0.5': 352000, '5.0': 2930 },
+  'ISO 8': { '0.5': 3520000, '5.0': 29300 },
+};
+const ACPH_MIN = { 'ISO 5': 0, 'ISO 6': 30, 'ISO 7': 20, 'ISO 8': 10 };
+
+// ISO 14644-1:2015 Table A.1 – minimum sampling locations by area (m2)
+const LOC_TABLE = [[2, 1], [4, 2], [6, 3], [8, 4], [10, 5], [24, 6], [28, 7], [32, 8], [36, 9], [52, 10], [56, 11], [64, 12], [68, 13], [72, 14], [76, 15], [104, 16], [108, 17], [116, 18], [148, 19], [156, 20], [192, 21], [232, 22], [276, 23], [352, 24], [436, 25], [636, 26], [1000, 27]];
+function minLocations(area) {
+  const a = Number(area) || 0;
+  if (a <= 0) return 1;
+  for (const [max, n] of LOC_TABLE) if (a <= max) return n;
+  return Math.ceil(27 * (a / 1000));
+}
+
+const num = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
+const avg = (arr) => { const v = arr.map(num).filter((x) => !isNaN(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; };
+const r = (x, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
+
+const calcs = {
+  // Air velocity & ACPH. data: { filters:[{id, areaFt2, readings:[fpm]}], roomVolume (m3), isoClass, equipment:bool, limits }
+  velocity(data, lim = {}) {
+    const filters = (data.filters || []).map((f) => {
+      const a = avg(f.readings || []);
+      return { id: f.id, avg: r(a, 1), cfm: r(a * (num(f.areaFt2) || 0), 1), mps: r(a * 0.00508, 3) };
+    });
+    const totalCfm = r(filters.reduce((s, f) => s + f.cfm, 0), 1);
+    const volFt3 = (num(data.roomVolume) || 0) * 35.3147;
+    const acph = volFt3 ? r((totalCfm * 60) / volFt3, 1) : null;
+    if (data.equipment || data.isoClass === 'ISO 5') {
+      const lo = lim.velMin ?? 0.36, hi = lim.velMax ?? 0.54;
+      const pass = filters.length > 0 && filters.every((f) => f.mps >= lo && f.mps <= hi);
+      return { filters, totalCfm, acph, limit: `${lo}–${hi} m/s`, pass };
+    }
+    const min = lim.acphMin?.[data.isoClass] ?? ACPH_MIN[data.isoClass] ?? 20;
+    return { filters, totalCfm, acph, limit: `≥ ${min} ACPH`, pass: acph !== null && acph >= min };
+  },
+
+  // PAO filter leak. data: { upstream, filters:[{id, leak, retest}] }
+  pao(data, lim = {}) {
+    const limit = lim.maxLeak ?? 0.01;
+    const filters = (data.filters || []).map((f) => {
+      const first = num(f.leak);
+      const re = num(f.retest);
+      const finalLeak = !isNaN(re) ? re : first;
+      return { id: f.id, leak: first, retest: isNaN(re) ? null : re, final: finalLeak, pass: finalLeak <= limit, repaired: !isNaN(re) && first > limit };
+    });
+    return { filters, limit: `≤ ${limit} %`, upstream: num(data.upstream), repaired: filters.filter((f) => f.repaired).length, pass: filters.length > 0 && filters.every((f) => f.pass) };
+  },
+
+  // Non-viable particle count. data: { area, isoClass, locations:[{id, p05, p50}] }
+  nvpc(data, lim = {}) {
+    const table = lim.isoTable || ISO_LIMITS;
+    const L = table[data.isoClass] || ISO_LIMITS['ISO 8'];
+    const locs = data.locations || [];
+    const max05 = Math.max(0, ...locs.map((l) => num(l.p05) || 0));
+    const max50 = Math.max(0, ...locs.map((l) => num(l.p50) || 0));
+    const required = minLocations(data.area);
+    const enough = locs.length >= required;
+    const pass = enough && max05 <= L['0.5'] && (L['5.0'] == null || max50 <= L['5.0']);
+    return { requiredLocations: required, locations: locs.length, max05, max50, limit05: L['0.5'], limit50: L['5.0'], enoughLocations: enough, pass };
+  },
+
+  // Recovery: data: { minutes }
+  recovery(data, lim = {}) {
+    const max = lim.maxMinutes ?? 15;
+    const m = num(data.minutes);
+    return { minutes: m, limit: `≤ ${max} min`, pass: !isNaN(m) && m <= max };
+  },
+
+  // Differential pressure: data: { pairs:[{from,to,pa}] }
+  dp(data, lim = {}) {
+    const min = lim.minPa ?? 10;
+    const pairs = (data.pairs || []).map((p) => ({ ...p, pa: num(p.pa), pass: num(p.pa) >= min }));
+    return { pairs, limit: `≥ ${min} Pa`, pass: pairs.length > 0 && pairs.every((p) => p.pass) };
+  },
+
+  // Lux & sound: data: { lux:[...], sound:[...] }
+  luxsound(data, lim = {}) {
+    const luxMin = lim.luxMin ?? 300, soundMax = lim.soundMax ?? 75;
+    const lux = avg(data.lux || []), sound = Math.max(0, ...(data.sound || []).map((x) => num(x) || 0));
+    return { luxAvg: r(lux, 0), soundMax: sound, limit: `Lux ≥ ${luxMin}, Sound ≤ ${soundMax} dB`, pass: lux >= luxMin && sound <= soundMax };
+  },
+
+  // Calibration: data: { fullScale, accuracyPct | toleranceAbs, points:[{std, up, down}], asFound, asLeft }
+  calibration(data) {
+    const fs = num(data.fullScale);
+    const tol = !isNaN(num(data.toleranceAbs)) ? num(data.toleranceAbs) : r(((num(data.accuracyPct) || 0) * fs) / 100, 4);
+    const points = (data.points || []).map((p) => {
+      const std = num(p.std), up = num(p.up), down = num(p.down);
+      const err = Math.max(isNaN(up) ? 0 : Math.abs(up - std), isNaN(down) ? 0 : Math.abs(down - std));
+      return { std, up: isNaN(up) ? null : up, down: isNaN(down) ? null : down, error: r(err, 4), pass: err <= tol + 1e-9 };
+    });
+    const pass = points.length > 0 && points.every((p) => p.pass);
+    return { tolerance: tol, points, maxError: r(Math.max(0, ...points.map((p) => p.error)), 4), outcome: data.outcome || (pass ? 'Pass' : 'Fail'), pass: data.outcome === 'Adjusted' ? true : pass };
+  },
+
+  // Generic parameter checks (compressed air, pure steam): data: { checks:[{param, value, limit, op:'<=|>=' }] }
+  checks(data, lim = {}) {
+    const defaults = lim.checks || [];
+    const checks = (data.checks && data.checks.length ? data.checks : defaults).map((c) => {
+      const v = num(c.value), l = num(c.limit);
+      const pass = isNaN(v) ? false : c.op === '>=' ? v >= l : v <= l;
+      return { ...c, value: v, limit: l, pass };
+    });
+    return { checks, pass: checks.length > 0 && checks.every((c) => c.pass) };
+  },
+
+  // Temp & RH mapping: data: { range:{tMin,tMax,rhMin,rhMax}, loggers:[{id, min, max, avg, rhMin, rhMax}] }
+  mapping(data, lim = {}) {
+    const rg = { tMin: lim.tMin ?? 2, tMax: lim.tMax ?? 8, ...(data.range || {}) };
+    const loggers = (data.loggers || []).map((l) => {
+      const ex = num(l.min) < num(rg.tMin) || num(l.max) > num(rg.tMax) ||
+        (rg.rhMax != null && num(l.rhMax) > num(rg.rhMax)) || (rg.rhMin != null && num(l.rhMin) < num(rg.rhMin));
+      return { ...l, excursion: !!ex };
+    });
+    const excursions = loggers.filter((l) => l.excursion).length;
+    return { loggers, range: rg, excursions, overallMin: Math.min(...loggers.map((l) => num(l.min))), overallMax: Math.max(...loggers.map((l) => num(l.max))), pass: loggers.length > 0 && excursions === 0 };
+  },
+
+  // CSV / PLC checklist: data: { items:[{text, ok}] }
+  checklist(data) {
+    const items = data.items || [];
+    return { total: items.length, ok: items.filter((i) => i.ok).length, pass: items.length > 0 && items.every((i) => i.ok) };
+  },
+};
+
+function runCalc(calcName, data, limits) {
+  const fn = calcs[calcName];
+  if (!fn) return { pass: !!data?.pass };
+  try { return fn(data || {}, limits || {}); } catch (e) { return { error: e.message, pass: false }; }
+}
+
+export { runCalc, minLocations, ISO_LIMITS, ACPH_MIN };
