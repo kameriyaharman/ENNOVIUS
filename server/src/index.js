@@ -44,6 +44,11 @@ const MONGO = process.env.MONGO_URL || process.env.MONGODB_URI || 'mongodb://127
 mongoose.connect(MONGO, { dbName: process.env.MONGO_DB || 'ennovius' }).then(async () => {
   console.log('MongoDB connected');
   const { User, Setting, Lead, Invoice } = require('./models');
+  // RESEED=<tag>: wipe and reload sample data once per tag (for demo environments only — never set on live data)
+  if (process.env.RESEED && !(await Setting.exists({ key: 'reseed', value: process.env.RESEED }))) {
+    console.log('RESEED requested → dropping database'); await mongoose.connection.dropDatabase();
+    await Setting.create({ key: 'reseed', value: process.env.RESEED });
+  }
   const seeded = await Setting.exists({ key: 'seeded' });
   if (!seeded && process.env.SEED !== '0') {
     // a previous seed that crashed half-way leaves partial demo data → start clean (only if it is clearly not live data)
