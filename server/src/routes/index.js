@@ -282,7 +282,7 @@ api.post('/quotations/:id/send', can('quotations', 'write'), ah(async (req, res)
   res.json({ q, message: 'Quotation sent', whatsappLink: c?.mobile ? `https://wa.me/91${c.mobile}?text=${encodeURIComponent(body)}` : null });
 }));
 api.post('/quotations/:id/approve-discount', roles('admin'), ah(async (req, res) => {
-  const q = await M.Quotation.findByIdAndUpdate(req.params.id, { discountApproved: true, status: 'Draft' }, { new: true });
+  const q = await M.Quotation.findByIdAndUpdate(req.params.id, { discountApproved: true, status: 'Draft' }, { returnDocument: 'after' });
   await log(req, 'Approved discount', 'Quotation', q._id, { reason: req.body.reason });
   if (q.createdBy) await notify({ forUser: q.createdBy, subject: 'Discount approved', body: `${q.number} discount approved — you can send it now.` });
   res.json(q);
@@ -767,7 +767,8 @@ api.get('/export/:what', roles('admin', 'accounts'), ah(async (req, res) => {
   const Model = EXPORTS[req.params.what];
   if (!Model) return res.status(404).end();
   if (req.user.role === 'accounts' && !['invoices', 'payments', 'expenses'].includes(req.params.what)) return res.status(403).json({ error: 'Accounts can export invoices, payments & expenses' });
-  const rows = await Model.find().populate(Model.schema.path('client') ? { path: 'client', select: 'name' } : '').lean();
+  let qy = Model.find(); if (Model.schema.path('client')) qy = qy.populate({ path: 'client', select: 'name' });
+  const rows = await qy.lean();
   const flat = rows.map((r) => {
     const o = {};
     for (const [k, v] of Object.entries(r)) {

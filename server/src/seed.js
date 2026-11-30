@@ -105,7 +105,7 @@ async function seed() {
   const medAssets = await M.Asset.find({ workOrder: med.wo._id });
   const names = [['RM-A-01', 'Granulation', 'ISO 8', 36], ['RM-A-02', 'Compression-1', 'ISO 8', 32], ['RM-A-03', 'Dispensing', 'ISO 7', 18]];
   for (let i = 0; i < medAssets.length && i < names.length; i++) Object.assign(medAssets[i], { tag: names[i][0], name: `${names[i][1]} room`, area: `Block A · ${names[i][1]}`, isoClass: names[i][2], roomArea: names[i][3], roomHeight: 3 }), await medAssets[i].save();
-  await M.Certificate.updateMany({ workOrder: med.wo._id }, [{ $set: { site: 'Unit-1 Vapi' } }]);
+  await M.Certificate.updateMany({ workOrder: med.wo._id }, { site: 'Unit-1 Vapi' });
   for (const a of medAssets) await M.Certificate.updateMany({ asset: a._id }, { assetTag: a.tag, assetName: a.name, area: a.area, isoClass: a.isoClass });
   // invoice issued 170 days ago, partly unpaid → overdue
   const medInv = await M.Invoice.findOne({ workOrder: med.wo._id });

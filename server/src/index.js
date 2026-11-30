@@ -43,10 +43,18 @@ const MONGO = process.env.MONGO_URL || process.env.MONGODB_URI || 'mongodb://127
 
 mongoose.connect(MONGO, { dbName: process.env.MONGO_DB || 'ennovius' }).then(async () => {
   console.log('MongoDB connected');
-  const { User } = require('./models');
-  if ((await User.countDocuments()) === 0 && process.env.SEED !== '0') {
-    console.log('Empty database → seeding');
-    await require('./seed').seed();
+  const { User, Setting, Lead, Invoice } = require('./models');
+  const seeded = await Setting.exists({ key: 'seeded' });
+  if (!seeded && process.env.SEED !== '0') {
+    // a previous seed that crashed half-way leaves partial demo data → start clean (only if it is clearly not live data)
+    if ((await User.countDocuments()) > 0 && (await Lead.countDocuments()) < 50 && (await Invoice.countDocuments()) < 20) {
+      console.log('Partial demo data found → resetting'); await mongoose.connection.dropDatabase();
+    }
+    if ((await User.countDocuments()) === 0) {
+      console.log('Empty database → seeding sample data');
+      await require('./seed').seed();
+      await Setting.create({ key: 'seeded', value: new Date() });
+    }
   }
   // daily automations at 07:00 IST (01:30 UTC) + once on boot
   cron.schedule('30 1 * * *', () => dailyRun().then((r) => console.log('daily run', r)).catch(console.error));

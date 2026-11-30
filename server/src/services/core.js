@@ -24,7 +24,7 @@ async function nextNumber(kind, { prefix = '', date = new Date() } = {}) {
   const yymm = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}`;
   const scope = fmt.includes('{FY}') ? fy(d) : fmt.includes('{YYMM}') ? yymm : 'all';
   const key = `${kind}:${prefix}:${scope}`;
-  const c = await Counter.findOneAndUpdate({ key }, { $inc: { seq: 1 } }, { new: true, upsert: true });
+  const c = await Counter.findOneAndUpdate({ key }, { $inc: { seq: 1 } }, { returnDocument: 'after', upsert: true });
   return fmt
     .replace('{FY}', fy(d))
     .replace('{YYMM}', yymm)
