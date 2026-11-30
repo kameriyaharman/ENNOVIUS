@@ -1,7 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { PassThrough } = require('stream');
-const archiver = require('archiver');
+const { ZipArchive } = require('archiver');
 const M = require('../models');
 const { authenticate, can, roles, login, requestOtp, verifyOtp, MATRIX } = require('../auth');
 const { getSetting, setSetting, nextNumber, log, notify, notifyRole, addMonths, daysBetween } = require('../services/core');
@@ -603,7 +603,7 @@ api.get('/certificates-zip', can('certificates'), ah(async (req, res) => {
   const certs = await M.Certificate.find(f).populate('client').limit(500).lean();
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', 'attachment; filename="certificates.zip"');
-  const zip = archiver('zip'); zip.pipe(res);
+  const zip = new ZipArchive({ zlib: { level: 6 } }); zip.pipe(res);
   for (const c of certs) {
     const s = new PassThrough();
     zip.append(s, { name: `${c.number.replace(/\//g, '-')}.pdf` });

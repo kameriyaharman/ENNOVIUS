@@ -81,7 +81,13 @@ async function seed() {
     }
     job.clientSign = { name: client.contacts[0].name, at: day(-daysAgo) }; job.engineerSign = { name: eng.name, at: day(-daysAgo) }; job.checkOut = { at: day(-daysAgo) };
     job.status = 'Submitted'; await job.save();
-    if (approve) { const r = await A.approveJob(job, { user: U.neha, ip: 'seed', headers: {} }, { remark: 'OK' }); return { q, wo, job, ...r }; }
+    if (approve) {
+      const r = await A.approveJob(job, { user: U.neha, ip: 'seed', headers: {} }, { remark: 'OK' });
+      // backdate QA approval / issue to the day after the visit (historical sample data)
+      await M.Job.updateOne({ _id: job._id }, { 'qa.at': day(-daysAgo + 1) });
+      await M.Certificate.updateMany({ job: job._id }, { issueDate: day(-daysAgo + 1) });
+      return { q, wo, job, ...r };
+    }
     return { q, wo, job };
   }
   const hvacReadings = (asset, line) => {
