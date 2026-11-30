@@ -67,7 +67,10 @@ function can(resource, need = 'view') {
 const roles = (...r) => (req, res, next) => (r.includes(req.user.role) ? next() : res.status(403).json({ error: 'Not allowed for your role' }));
 
 async function login(req, res) {
-  const { id, password, portal, app } = req.body || {};
+  const { portal, app } = req.body || {};
+  // trim spaces that sneak in when credentials are copied from a PDF / WhatsApp
+  const id = String(req.body?.id || '').trim();
+  const password = String(req.body?.password || '').trim();
   if (!id || !password) return res.status(400).json({ error: 'Enter email/mobile and password' });
   const q = id.includes('@') ? { email: id.toLowerCase().trim() } : { mobile: id.replace(/\D/g, '').slice(-10) };
   const user = await User.findOne(q).select('+password');

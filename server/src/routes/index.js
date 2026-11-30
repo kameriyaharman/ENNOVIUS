@@ -149,8 +149,8 @@ const users = crud(M.User, 'users', {
   search: ['name', 'email', 'mobile'], sort: { role: 1, name: 1 }, populate: [{ path: 'client', select: 'name' }, { path: 'kit', select: 'code' }],
   noDiff: ['password'],
   readOnlyFields: ['failedLogins', 'tokenVersion', 'otp'],
-  beforeCreate: async (b) => { if (b.password) b.password = await bcrypt.hash(b.password, 10); if (b.mobile) b.mobile = String(b.mobile).replace(/\D/g, '').slice(-10); return b; },
-  beforeUpdate: async (d, b) => { if (b.password) b.password = await bcrypt.hash(b.password, 10); else delete b.password; if (b.mobile) b.mobile = String(b.mobile).replace(/\D/g, '').slice(-10); },
+  beforeCreate: async (b) => { if (b.password) b.password = await bcrypt.hash(String(b.password).trim(), 10); if (b.mobile) b.mobile = String(b.mobile).replace(/\D/g, '').slice(-10); return b; },
+  beforeUpdate: async (d, b) => { if (b.password) b.password = await bcrypt.hash(String(b.password).trim(), 10); else delete b.password; if (b.mobile) b.mobile = String(b.mobile).replace(/\D/g, '').slice(-10); },
 });
 api.post('/users/:id/unlock', roles('admin'), ah(async (req, res) => { await M.User.updateOne({ _id: req.params.id }, { failedLogins: 0, $unset: { lockedUntil: 1 } }); await log(req, 'Unlocked user', 'User', req.params.id); res.json({ ok: true }); }));
 api.post('/users/:id/force-logout', roles('admin'), ah(async (req, res) => { await M.User.updateOne({ _id: req.params.id }, { $inc: { tokenVersion: 1 } }); await log(req, 'Forced logout', 'User', req.params.id); res.json({ ok: true }); }));
