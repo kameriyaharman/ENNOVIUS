@@ -123,16 +123,21 @@ async function approveJob(job, req, { remark, checklist } = {}) {
   const instr = await M.RefInstrument.find({ code: { $in: allCodes } }).lean();
   const iByCode = Object.fromEntries(instr.map((i) => [i.code, i]));
 
+  // one Ennovius report per AHU / equipment / utility point in this visit (e.g. ESPL0022627/GF-AHU-01)
+  const reportNos = {};
   for (const r of job.readings) {
     const t = templates.find((x) => x.code === r.template) || {};
     const asset = await M.Asset.findById(r.asset);
     if (!asset) continue;
     const testDate = r.at || job.checkIn?.at || issueDate;
     const validity = t.validityMonths || asset.frequencyMonths || 12;
-    const nextDue = addMonths(testDate, validity);
+    const nextDue = new Date(addMonths(testDate, validity).getTime() - 86400e3);
+    const group = (asset.type === 'Room' && asset.ahu) ? asset.ahu : asset.tag;
+    if (!reportNos[group]) reportNos[group] = await nextNumber('report', { date: issueDate, tag: String(group).replace(/\s+/g, '-') });
     const repaired = r.result?.repaired;
     const cert = await M.Certificate.create({
       number: await nextNumber('certificate', { prefix: t.prefix || 'GEN', date: issueDate }),
+      reportNo: reportNos[group], reportGroup: group,
       verifyCode: crypto.randomBytes(8).toString('hex'),
       job: job._id, workOrder: job.workOrder, client: job.client, asset: asset._id,
       assetTag: asset.tag, assetName: asset.name, area: asset.area, site: job.site, isoClass: asset.isoClass,

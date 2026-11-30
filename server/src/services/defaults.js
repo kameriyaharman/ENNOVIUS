@@ -15,12 +15,12 @@ const company = {
 const services = ['HVAC Validation', 'Equipment Validation', 'Instrument Calibration', 'Temp & RH Mapping', 'Compressed Air / N₂', 'Pure Steam Test', 'CSV / PLC Validation'];
 
 const templates = [
-  { code: 'HV-VEL', name: 'Air velocity & ACPH', service: 'HVAC Validation', calc: 'velocity', standard: 'ISO 14644-3', validityMonths: 6, prefix: 'HV', limits: { velMin: 0.36, velMax: 0.54, acphMin: { 'ISO 6': 30, 'ISO 7': 20, 'ISO 8': 10 } } },
-  { code: 'HV-PAO', name: 'Filter leak (PAO)', service: 'HVAC Validation', calc: 'pao', standard: 'ISO 14644-3', validityMonths: 6, prefix: 'HV', limits: { maxLeak: 0.01 } },
-  { code: 'HV-NVPC', name: 'Non-viable particle count', service: 'HVAC Validation', calc: 'nvpc', standard: 'ISO 14644-1:2015', validityMonths: 6, prefix: 'HV', limits: {} },
-  { code: 'HV-REC', name: 'Recovery test', service: 'HVAC Validation', calc: 'recovery', standard: 'ISO 14644-3', validityMonths: 6, prefix: 'HV', limits: { maxMinutes: 15 } },
-  { code: 'HV-DP', name: 'Differential pressure', service: 'HVAC Validation', calc: 'dp', standard: 'WHO TRS 961', validityMonths: 6, prefix: 'HV', limits: { minPa: 10 } },
-  { code: 'HV-LUX', name: 'Lux & sound level', service: 'HVAC Validation', calc: 'luxsound', standard: 'In-house SOP', validityMonths: 6, prefix: 'HV', limits: { luxMin: 300, soundMax: 75 } },
+  { code: 'HV-VEL', name: 'Air velocity & ACPH', service: 'HVAC Validation', calc: 'velocity', standard: 'ISO 14644-3', validityMonths: 12, prefix: 'HV', limits: { velFpmMin: 72, velFpmMax: 108, velLabel: '90±20% ft/min', acphMin: { 'ISO 6': 30, 'ISO 7': 20, 'ISO 8': 20 } } },
+  { code: 'HV-PAO', name: 'Filter leak (PAO)', service: 'HVAC Validation', calc: 'pao', standard: 'ISO 14644-3', validityMonths: 12, prefix: 'HV', limits: { maxLeak: 0.01 } },
+  { code: 'HV-NVPC', name: 'Non-viable particle count', service: 'HVAC Validation', calc: 'nvpc', standard: 'ISO 14644-1:2015', validityMonths: 12, prefix: 'HV', limits: {} },
+  { code: 'HV-REC', name: 'Recovery test', service: 'HVAC Validation', calc: 'recovery', standard: 'ISO 14644-3', validityMonths: 12, prefix: 'HV', limits: { maxMinutes: 15 } },
+  { code: 'HV-DP', name: 'Differential pressure', service: 'HVAC Validation', calc: 'dp', standard: 'WHO TRS 961', validityMonths: 12, prefix: 'HV', limits: { minPa: 10 } },
+  { code: 'HV-LUX', name: 'Lux & sound level', service: 'HVAC Validation', calc: 'luxsound', standard: 'In-house SOP', validityMonths: 12, prefix: 'HV', limits: { luxMin: 300, soundMax: 75 } },
   { code: 'CAL-PG-01', name: 'Pressure gauge calibration', service: 'Instrument Calibration', calc: 'calibration', standard: 'DKD-R 6-1', validityMonths: 12, prefix: 'CA', limits: {} },
   { code: 'CAL-DP-01', name: 'Magnehelic / DP gauge', service: 'Instrument Calibration', calc: 'calibration', standard: 'In-house SOP', validityMonths: 12, prefix: 'CA', limits: {} },
   { code: 'CAL-TE-01', name: 'Temperature sensor / indicator', service: 'Instrument Calibration', calc: 'calibration', standard: 'In-house SOP', validityMonths: 12, prefix: 'CA', limits: {} },
@@ -66,6 +66,7 @@ const numbering = {
   job: 'JB-{YYMM}-{###}',
   invoice: 'ENV/INV/{FY}/{####}',
   certificate: 'ENV/{PREFIX}/{FY}/{####}',
+  report: 'ESPL{###}{FY4}/{TAG}',
   lead: 'LD-{####}',
   amc: 'AMC-{###}',
 };

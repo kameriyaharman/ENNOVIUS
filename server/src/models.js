@@ -131,6 +131,9 @@ const AssetSchema = new Schema({
   client: { type: Id, ref: 'Client', index: true },
   site: String,
   area: String,
+  ahu: String,            // AHU / system the room belongs to (rooms of one AHU share one report)
+  department: String,
+  occupancy: { type: String, default: 'At Rest' },
   isoClass: String,
   make: String, model: String, serial: String, range: String, leastCount: String, accuracy: String,
   roomArea: Number, roomHeight: Number, hepaCount: Number,
@@ -170,7 +173,7 @@ const WorkOrderSchema = new Schema({
 const RefInstrumentSchema = new Schema({
   code: { type: String, index: true },
   name: String,
-  make: String, serial: String, range: String, accuracy: String, uncertainty: String,
+  make: String, model: String, serial: String, range: String, accuracy: String, uncertainty: String,
   usedFor: String,
   calLab: String, calCertNo: String, calDate: Date, dueDate: Date,
   calRequired: { type: Boolean, default: true },
@@ -230,6 +233,8 @@ const JobSchema = new Schema({
 // ---------- Certificates ----------
 const CertificateSchema = new Schema({
   number: { type: String, index: true, unique: true, sparse: true },
+  reportNo: { type: String, index: true },   // Ennovius report no. (one per AHU / equipment / location per visit)
+  reportGroup: String,
   verifyCode: { type: String, index: true },
   job: { type: Id, ref: 'Job' },
   workOrder: { type: Id, ref: 'WorkOrder' },

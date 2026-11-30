@@ -1,0 +1,21 @@
+const path=__dirname+'/../src/services/';
+const core=require(path+'core'); const defs=require(path+'defaults');
+core.getSetting=async k=>defs[k];
+const {reportPdf}=require(path+'report');
+const {runCalc}=require(path+'calc');
+const fs=require('fs');
+const tpl=c=>defs.templates.find(t=>t.code===c);
+const mk=(asset,code,data)=>{const t=tpl(code);const r=runCalc(t.calc,{isoClass:asset.isoClass,area:asset.roomArea,roomVolume:asset.roomArea*asset.roomHeight,equipment:asset.type==='Equipment',...data},t.limits);return {asset:asset._id,template:code,testDate:new Date('2026-11-14'),nextDue:new Date('2027-11-13'),verifyCode:'abc',instruments:[{code:'AN-03',name:'Air Capture Hood',make:'TSI',model:'8380',serial:'T83801434004',calDate:new Date('2026-02-20'),validTill:new Date('2027-02-19')},{code:'PH-03',name:'Aerosol Photometer',make:'ATI',model:'ATI 2I',serial:'32267',calDate:new Date('2026-03-31'),validTill:new Date('2027-03-30')}],reading:{calc:t.calc,data,result:{...r,calc:t.calc}}}};
+const r1={_id:'1',type:'Room',name:'2.4 m Wide Primary Corridor',tag:'G028',ahu:'GF-AHU-01',department:'Powder Manufacturing',isoClass:'ISO 8',roomArea:56,roomHeight:3};
+const r2={_id:'2',type:'Room',name:'2.5 m Wide Primary Corridor',tag:'G029',ahu:'GF-AHU-01',department:'Powder Manufacturing',isoClass:'ISO 8',roomArea:76,roomHeight:3};
+const certs=[];
+for(const r of [r1,r2]){certs.push(mk(r,'HV-VEL',{filters:[{id:'A01/HF/04',areaFt2:4,readings:[120,125,130,128,122]},{id:'A01/HF/05',areaFt2:4,readings:[130,131,129,128,133]},{id:'A01/HF/09',areaFt2:4,readings:[125,126,124,127,123]}]}));
+certs.push(mk(r,'HV-PAO',{upstream:33,filters:[{id:'A01/HF/04',leak:0.0001},{id:'A01/HF/05',leak:0.018,retest:0.0005}]}));
+certs.push(mk(r,'HV-NVPC',{locations:Array.from({length:14},(_,i)=>({p05:300000+i*1000,p50:5000+i*100}))}));}
+certs.push(mk(r2,'HV-REC',{minutes:5,rows:[{status:'ON',time:'15:03:16',p05:24920,p50:4720},{status:'OFF',time:'15:05:26',p05:10172980,p50:1730920},{status:'ON',time:'15:06:26',p05:7208160,p50:1157140},{status:'ON',time:'15:10:26',p05:16500,p50:2700}]}));
+const client={name:'XYZ Pharma',sites:[{name:'Unit-1',address:'Plot 45, GIDC Vapi'}]};
+for (const g of [false,true]) reportPdf(fs.createWriteStream(`/tmp/area${g?'-g':''}.pdf`),{reportNo:'ESPL0022627/GF-AHU-01',certs,assets:[r1,r2],client,site:'Unit-1',job:{},testedBy:'Rakesh S.',approvedBy:'Neha Joshi',graphs:g,baseUrl:'https://x'});
+const bsc={_id:'3',type:'Equipment',name:'Bio Safety Cabinet',tag:'QMD/015',make:'Innixi Solutions',area:'Culture Transfer',department:'QC Micro',isoClass:'ISO 5'};
+reportPdf(fs.createWriteStream('/tmp/equip.pdf'),{reportNo:'ESPL0012627/QMD/015',certs:[mk(bsc,'HV-VEL',{filters:[{id:'F-1',areaFt2:4,readings:[85,95,94,79,100]}]}),mk(bsc,'HV-PAO',{upstream:100,filters:[{id:'F-1',leak:0.0007}]}),mk(bsc,'HV-NVPC',{area:1,locations:[{p05:452,p50:1}]})],assets:[bsc],client,site:'Unit-1',job:{},testedBy:'Rakesh S.',approvedBy:'Neha Joshi',baseUrl:'https://x'});
+const ca={_id:'4',type:'Utility',name:'Comp. air point',tag:'CA-018',area:'Capsule Filling',department:'Production',service:'Compressed Air / N₂'};
+reportPdf(fs.createWriteStream('/tmp/ca.pdf'),{reportNo:'ESPL0012627/CA-018',certs:[mk(ca,'CA-V-01',{checks:defs.templates.find(t=>t.code==='CA-V-01').limits.checks.map((c,i)=>({...c,value:[-53.2,0,120,0,300][i],tube:i===1?'Gastec 109AD QC 31104 Valid 11/2027':''}))})],assets:[ca],client,site:'Unit-1',job:{},testedBy:'Rakesh S.',approvedBy:'Neha Joshi',baseUrl:'https://x'});

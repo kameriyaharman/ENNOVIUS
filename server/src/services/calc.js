@@ -33,9 +33,10 @@ const calcs = {
     const volFt3 = (num(data.roomVolume) || 0) * 35.3147;
     const acph = volFt3 ? r((totalCfm * 60) / volFt3, 1) : null;
     if (data.equipment || data.isoClass === 'ISO 5') {
-      const lo = lim.velMin ?? 0.36, hi = lim.velMax ?? 0.54;
-      const pass = filters.length > 0 && filters.every((f) => f.mps >= lo && f.mps <= hi);
-      return { filters, totalCfm, acph, limit: `${lo}–${hi} m/s`, pass };
+      // unidirectional flow (LAF / BSC / ISO 5): average velocity per filter in ft/min
+      const lo = lim.velFpmMin ?? 72, hi = lim.velFpmMax ?? 108;
+      const pass = filters.length > 0 && filters.every((f) => f.avg >= lo && f.avg <= hi);
+      return { filters, totalCfm, acph, unidirectional: true, limit: lim.velLabel || `${lo}–${hi} ft/min`, pass };
     }
     const min = lim.acphMin?.[data.isoClass] ?? ACPH_MIN[data.isoClass] ?? 20;
     return { filters, totalCfm, acph, limit: `≥ ${min} ACPH`, pass: acph !== null && acph >= min };
@@ -63,14 +64,15 @@ const calcs = {
     const required = minLocations(data.area);
     const enough = locs.length >= required;
     const pass = enough && max05 <= L['0.5'] && (L['5.0'] == null || max50 <= L['5.0']);
-    return { requiredLocations: required, locations: locs.length, max05, max50, limit05: L['0.5'], limit50: L['5.0'], enoughLocations: enough, pass };
+    const max10 = Math.max(0, ...locs.map((l) => num(l.p10) || 0));
+    return { max10, requiredLocations: required, locations: locs.length, max05, max50, limit05: L['0.5'], limit50: L['5.0'], enoughLocations: enough, pass };
   },
 
   // Recovery: data: { minutes }
   recovery(data, lim = {}) {
     const max = lim.maxMinutes ?? 15;
     const m = num(data.minutes);
-    return { minutes: m, limit: `≤ ${max} min`, pass: !isNaN(m) && m <= max };
+    return { minutes: m, rows: data.rows || [], limit: `NMT ${max} Min.`, pass: !isNaN(m) && m <= max };
   },
 
   // Differential pressure: data: { pairs:[{from,to,pa}] }

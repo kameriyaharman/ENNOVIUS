@@ -72,10 +72,13 @@ function exportCsv(rows = []) {
 }
 function Certs() {
   const [q, setQ] = useState('');
+  const { data: reports } = useFetch(`/reports?q=${encodeURIComponent(q)}`, [q]);
   const { data } = useFetch(`/certificates?q=${encodeURIComponent(q)}`, [q]);
   return <Page title="Certificates" crumb="Search by tag no., room or cert no." actions={<button className="btn pri" onClick={() => openFile('/certificates-zip')}>⬇ Download all (ZIP) for audit</button>}>
-    <input className="in" style={{ width: 280, marginBottom: 10 }} placeholder="Search tag no., room, cert no." value={q} onChange={(e) => setQ(e.target.value)} />
-    <Card flush><Table rows={data} cols={[{ h: 'Cert no.', k: 'number' }, { h: 'Asset', r: (c) => `${c.assetTag} ${c.assetName || ''}` }, { h: 'Area', k: 'area' }, { h: 'Test', k: 'test' }, { h: 'Date', r: (c) => dt(c.testDate) }, { h: 'Valid till', r: (c) => dt(c.nextDue) }, { h: '', r: (c) => <button className="btn sm" onClick={() => openFile(`/certificates/${c._id}/pdf`)}>⬇ PDF</button> }]} /></Card>
+    <input className="in" style={{ width: 280, marginBottom: 10 }} placeholder="Search tag no., room, report / cert no." value={q} onChange={(e) => setQ(e.target.value)} />
+    <Card flush title="Reports" className="mb"><Table rows={reports} cols={[{ h: 'Report No.', r: (r) => <b>{r.reportNo}</b> }, { h: 'Site', k: 'site' }, { h: 'AHU / Equipment', k: 'group' }, { h: 'Service', k: 'service' }, { h: 'Tests', k: 'tests', num: true }, { h: 'Test date', r: (r) => dt(r.testDate) }, { h: 'Valid till', r: (r) => dt(r.nextDue) }, { h: '', r: (r) => <span className="row"><button className="btn sm pri" onClick={() => openFile(`/certificates/${r.certId}/pdf`)}>⬇ Report</button><button className="btn sm" onClick={() => openFile(`/certificates/${r.certId}/pdf?graphs=1`)}>With graphs</button></span> }]} /></Card>
+    <div style={{ height: 12 }} />
+    <Card flush title="Individual tests"><Table rows={data} cols={[{ h: 'Cert no.', k: 'number' }, { h: 'Asset', r: (c) => `${c.assetTag} ${c.assetName || ''}` }, { h: 'Area', k: 'area' }, { h: 'Test', k: 'test' }, { h: 'Date', r: (c) => dt(c.testDate) }, { h: 'Valid till', r: (c) => dt(c.nextDue) }, { h: '', r: (c) => <button className="btn sm" onClick={() => openFile(`/certificates/${c._id}/pdf`)}>⬇ PDF</button> }]} /></Card>
   </Page>;
 }
 function DueP() { const { data } = useFetch('/due?days=120'); return <Page title="Upcoming Due" crumb="Confirm a visit date or request a visit for overdue items"><Card flush><DueTable rows={data} /></Card></Page>; }

@@ -57,6 +57,9 @@ function AssetForm({ a, clients, templates, onClose, onSaved }) {
         <F label="Client" type="select" v={f.client} set={s('client')} options={(clients || []).map((c) => [c._id, c.name])} />
         <F label="Site" type="select" v={f.site} set={s('site')} options={(cl?.sites || []).map((x) => x.name)} />
         <F label="Area / Room" v={f.area} set={s('area')} />
+        <F label="AHU No. (rooms of one AHU share a report)" v={f.ahu} set={s('ahu')} />
+        <F label="Department" v={f.department} set={s('department')} />
+        <F label="Occupancy state" type="select" v={f.occupancy} set={s('occupancy')} options={['At Rest', 'In Operation', 'As Built']} />
         <F label="Type" type="select" v={f.type} set={s('type')} options={['Room', 'Equipment', 'Instrument', 'Utility', 'Warehouse']} />
         <F label="Tag no. (client ID)" v={f.tag} set={s('tag')} required />
         <F label="Asset name" v={f.name} set={s('name')} />

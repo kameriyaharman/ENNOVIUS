@@ -17,16 +17,19 @@ function fy(date = new Date()) {
 }
 
 // format e.g. ENV/QT/{FY}/{####}
-async function nextNumber(kind, { prefix = '', date = new Date() } = {}) {
+async function nextNumber(kind, { prefix = '', date = new Date(), tag = '' } = {}) {
   const numbering = await getSetting('numbering');
   const fmt = numbering[kind] || `${kind.toUpperCase()}-{####}`;
   const d = new Date(date);
   const yymm = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}`;
-  const scope = fmt.includes('{FY}') ? fy(d) : fmt.includes('{YYMM}') ? yymm : 'all';
+  const fy4 = fy(d).replace('-', '');
+  const scope = fmt.includes('{FY}') || fmt.includes('{FY4}') ? fy(d) : fmt.includes('{YYMM}') ? yymm : 'all';
   const key = `${kind}:${prefix}:${scope}`;
   const c = await Counter.findOneAndUpdate({ key }, { $inc: { seq: 1 } }, { returnDocument: 'after', upsert: true });
   return fmt
+    .replace('{FY4}', fy4)
     .replace('{FY}', fy(d))
+    .replace('{TAG}', tag)
     .replace('{YYMM}', yymm)
     .replace('{PREFIX}', prefix)
     .replace(/\{(#+)\}/, (_, h) => String(c.seq).padStart(h.length, '0'));

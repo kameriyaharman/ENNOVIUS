@@ -22,8 +22,8 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
     case 'velocity':
       body = <>
         <div className="row small" style={{ marginBottom: 6 }}>ISO class {inp(full.isoClass, (v) => set('isoClass', v), 80, 'text')} Room volume (m³) {inp(full.roomVolume, (v) => set('roomVolume', v))}</div>
-        <table className="tbl"><thead><tr><th>HEPA</th><th>Area (ft²)</th><th>Readings fpm (5 pts)</th><th className="num">Avg</th><th className="num">CFM</th><th /></tr></thead><tbody>
-          {(d.filters || []).map((f, i) => <tr key={i}><td>{inp(f.id, (v) => setRow('filters', i, 'id', v), 60, 'text')}</td><td>{inp(f.areaFt2, (v) => setRow('filters', i, 'areaFt2', v), 60)}</td>
+        <table className="tbl"><thead><tr><th>Filter tag no.</th><th>Area (ft²)</th><th>Readings fpm (5 pts)</th><th className="num">Avg</th><th className="num">CFM</th><th /></tr></thead><tbody>
+          {(d.filters || []).map((f, i) => <tr key={i}><td>{inp(f.id, (v) => setRow('filters', i, 'id', v), 100, 'text')}</td><td>{inp(f.areaFt2, (v) => setRow('filters', i, 'areaFt2', v), 60)}</td>
             <td>{[0, 1, 2, 3, 4].map((k) => <span key={k}>{inp(f.readings?.[k], (v) => { const r = [...(f.readings || [])]; r[k] = v; setRow('filters', i, 'readings', r); }, 56)} </span>)}</td>
             <td className="num">{res.filters?.[i]?.avg}</td><td className="num">{res.filters?.[i]?.cfm}</td><td>{X('filters', i)}</td></tr>)}
         </tbody></table>
@@ -34,21 +34,27 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
       body = <>
         <div className="row small" style={{ marginBottom: 6 }}>Upstream conc. (µg/L) {inp(d.upstream, (v) => set('upstream', v))}</div>
         <table className="tbl"><thead><tr><th>Filter</th><th>Max leak %</th><th>Re-test after repair %</th><th>Limit</th><th>Result</th><th /></tr></thead><tbody>
-          {(d.filters || []).map((f, i) => <tr key={i}><td>{inp(f.id, (v) => setRow('filters', i, 'id', v), 60, 'text')}</td><td>{inp(f.leak, (v) => setRow('filters', i, 'leak', v), 80)}</td><td>{inp(f.retest, (v) => setRow('filters', i, 'retest', v), 80)}</td><td>{res.limit}</td><td>{res.filters?.[i] && <span className={res.filters[i].pass ? 'ok-t bold' : 'bad-t bold'}>{res.filters[i].pass ? (res.filters[i].repaired ? 'Pass after repair' : 'Pass') : 'Fail'}</span>}</td><td>{X('filters', i)}</td></tr>)}
+          {(d.filters || []).map((f, i) => <tr key={i}><td>{inp(f.id, (v) => setRow('filters', i, 'id', v), 100, 'text')}</td><td>{inp(f.leak, (v) => setRow('filters', i, 'leak', v), 80)}</td><td>{inp(f.retest, (v) => setRow('filters', i, 'retest', v), 80)}</td><td>{res.limit}</td><td>{res.filters?.[i] && <span className={res.filters[i].pass ? 'ok-t bold' : 'bad-t bold'}>{res.filters[i].pass ? (res.filters[i].repaired ? 'Pass after repair' : 'Pass') : 'Fail'}</span>}</td><td>{X('filters', i)}</td></tr>)}
         </tbody></table>
         {!readOnly && <button className="btn sm" onClick={() => addRow('filters', { id: `F${(d.filters || []).length + 1}` })}>+ Filter</button>}
       </>; break;
     case 'nvpc':
       body = <>
         <div className="row small" style={{ marginBottom: 6 }}>ISO class {inp(full.isoClass, (v) => set('isoClass', v), 80, 'text')} Area (m²) {inp(full.area, (v) => set('area', v))} → min. locations (ISO 14644-1:2015) = <b>{minLocations(full.area)}</b></div>
-        <table className="tbl"><thead><tr><th>Loc</th><th>≥0.5 µm /m³</th><th>≥5.0 µm /m³</th><th /></tr></thead><tbody>
-          {(d.locations || []).map((l, i) => <tr key={i}><td>{inp(l.id, (v) => setRow('locations', i, 'id', v), 60, 'text')}</td><td>{inp(l.p05, (v) => setRow('locations', i, 'p05', v), 110)}</td><td>{inp(l.p50, (v) => setRow('locations', i, 'p50', v), 110)}</td><td>{X('locations', i)}</td></tr>)}
+        <table className="tbl"><thead><tr><th>Loc</th><th>≥0.5 µm /m³</th><th>≥1.0 µm /m³ (optional)</th><th>≥5.0 µm /m³</th><th /></tr></thead><tbody>
+          {(d.locations || []).map((l, i) => <tr key={i}><td>{inp(l.id, (v) => setRow('locations', i, 'id', v), 60, 'text')}</td><td>{inp(l.p05, (v) => setRow('locations', i, 'p05', v), 110)}</td><td>{inp(l.p10, (v) => setRow('locations', i, 'p10', v), 110)}</td><td>{inp(l.p50, (v) => setRow('locations', i, 'p50', v), 110)}</td><td>{X('locations', i)}</td></tr>)}
         </tbody></table>
         {!readOnly && <button className="btn sm" onClick={() => set('locations', [...(d.locations || []), ...Array.from({ length: Math.max(1, minLocations(full.area) - (d.locations || []).length) }, (_, k) => ({ id: `L${(d.locations || []).length + k + 1}` }))])}>+ Locations</button>}
         <div className="bold" style={{ marginTop: 8 }}>Max 0.5 µm {res.max05} (limit {res.limit05}) · Max 5.0 µm {res.max50} (limit {res.limit50 ?? 'n/a'}) {!res.enoughLocations && <span className="bad-t">· need {res.requiredLocations} locations</span>}</div>
       </>; break;
     case 'recovery':
-      body = <div className="row">Recovery time to 1/100 conc. (min) {inp(d.minutes, (v) => set('minutes', v))} <span className="muted">limit {res.limit}</span></div>; break;
+      body = <>
+        <div className="row">Recovery time (min) {inp(d.minutes, (v) => set('minutes', v))} <span className="muted">acceptance {res.limit}</span></div>
+        <table className="tbl" style={{ marginTop: 8 }}><thead><tr><th>AHU status</th><th>Time</th><th>≥0.5 µm /m³</th><th>≥5.0 µm /m³</th><th /></tr></thead><tbody>
+          {(d.rows || []).map((r, i) => <tr key={i}><td><select className="in sm" disabled={readOnly} value={r.status || 'ON'} onChange={(e) => setRow('rows', i, 'status', e.target.value)}><option>ON</option><option>OFF</option></select></td><td>{inp(r.time, (v) => setRow('rows', i, 'time', v), 90, 'text')}</td><td>{inp(r.p05, (v) => setRow('rows', i, 'p05', v), 110)}</td><td>{inp(r.p50, (v) => setRow('rows', i, 'p50', v), 110)}</td><td>{X('rows', i)}</td></tr>)}
+        </tbody></table>
+        {!readOnly && <button className="btn sm" onClick={() => addRow('rows', { status: (d.rows || []).length === 1 ? 'OFF' : 'ON', time: new Date().toTimeString().slice(0, 8) })}>+ Reading</button>}
+      </>; break;
     case 'dp':
       body = <><table className="tbl"><thead><tr><th>From</th><th>To</th><th>DP (Pa)</th><th /></tr></thead><tbody>{(d.pairs || []).map((p, i) => <tr key={i}><td>{inp(p.from, (v) => setRow('pairs', i, 'from', v), 150, 'text')}</td><td>{inp(p.to, (v) => setRow('pairs', i, 'to', v), 150, 'text')}</td><td>{inp(p.pa, (v) => setRow('pairs', i, 'pa', v))}</td><td>{X('pairs', i)}</td></tr>)}</tbody></table>{!readOnly && <button className="btn sm" onClick={() => addRow('pairs', { from: asset?.name, to: 'Corridor' })}>+ Room pair</button>} <span className="muted">limit {res.limit}</span></>; break;
     case 'luxsound':
@@ -64,7 +70,7 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
       </>; break;
     case 'checks': {
       const rows = d.checks?.length ? d.checks : (template.limits?.checks || []).map((c) => ({ ...c, value: '' }));
-      body = <table className="tbl"><thead><tr><th>Parameter</th><th>Observed</th><th>Acceptance</th><th>Result</th></tr></thead><tbody>{rows.map((c, i) => <tr key={i}><td>{c.param}</td><td>{inp(c.value, (v) => { const a = rows.map((x) => ({ ...x })); a[i].value = v; set('checks', a); }, 100)}</td><td>{c.op} {c.limit}</td><td>{res.checks?.[i] && (res.checks[i].pass ? <span className="ok-t">Complies</span> : <span className="bad-t">Fails</span>)}</td></tr>)}</tbody></table>;
+      body = <table className="tbl"><thead><tr><th>Parameter</th><th>Observed</th><th>Acceptance</th><th>Gas detector tube (batch / QC no. / expiry)</th><th>Result</th></tr></thead><tbody>{rows.map((c, i) => <tr key={i}><td>{c.param}</td><td>{inp(c.value, (v) => { const a = rows.map((x) => ({ ...x })); a[i].value = v; set('checks', a); }, 100)}</td><td>{c.op} {c.limit}</td><td>{inp(c.tube, (v) => { const a = rows.map((x) => ({ ...x })); a[i].tube = v; set('checks', a); }, 200, 'text')}</td><td>{res.checks?.[i] && (res.checks[i].pass ? <span className="ok-t">Complies</span> : <span className="bad-t">Fails</span>)}</td></tr>)}</tbody></table>;
       break;
     }
     case 'mapping':

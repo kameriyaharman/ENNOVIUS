@@ -7,6 +7,7 @@ const { authenticate, can, roles, login, requestOtp, verifyOtp, MATRIX } = requi
 const { getSetting, setSetting, nextNumber, log, notify, notifyRole, addMonths, daysBetween } = require('../services/core');
 const A = require('../services/automation');
 const pdf = require('../services/pdf');
+const { reportPdf } = require('../services/report');
 const { crud, ah } = require('./crud');
 const { dashboard, analytics } = require('./dashboards');
 
@@ -25,7 +26,7 @@ api.get('/public/verify/:code', ah(async (req, res) => {
   const c = await M.Certificate.findOne({ verifyCode: req.params.code }).populate('client', 'name').lean();
   if (!c) return res.status(404).json({ genuine: false });
   const company = await getSetting('company');
-  res.json({ genuine: true, company: company.name, number: c.number, client: c.client?.name, asset: `${c.assetTag} ${c.assetName || ''}`, area: c.area, test: c.test, testDate: c.testDate, issueDate: c.issueDate, nextDue: c.nextDue, status: c.status, version: c.version, pass: c.pass, approvedBy: c.approvedBy });
+  res.json({ genuine: true, company: company.name, reportNo: c.reportNo, number: c.number, client: c.client?.name, asset: `${c.assetTag} ${c.assetName || ''}`, area: c.area, test: c.test, testDate: c.testDate, issueDate: c.issueDate, nextDue: c.nextDue, status: c.status, version: c.version, pass: c.pass, approvedBy: c.approvedBy });
 }));
 
 // Landing page / website enquiry form → lead (also usable by Meta lead-ads webhook relays)
@@ -587,6 +588,21 @@ api.use('/jobs', crud(M.Job, 'jobs', {
 }));
 
 // ======================= Certificates =======================
+// Build the Ennovius-format report that a certificate belongs to (all tests of that AHU / equipment in that visit)
+async function renderReport(out, cert, req, graphs) {
+  const certs = cert.reportNo
+    ? await M.Certificate.find({ reportNo: cert.reportNo }).lean()
+    : [cert];
+  const client = cert.client?._id ? cert.client : await M.Client.findById(cert.client).lean();
+  const assets = await M.Asset.find({ _id: { $in: [...new Set(certs.map((c) => String(c.asset)))] } }).lean();
+  assets.sort((a, b) => certs.findIndex((c) => String(c.asset) === String(a._id)) - certs.findIndex((c) => String(c.asset) === String(b._id)));
+  // add make / model / cal date of master instruments (snapshot keeps code, cert no., validity)
+  const codes = [...new Set(certs.flatMap((c) => (c.instruments || []).map((i) => i.code)))];
+  const ris = await M.RefInstrument.find({ code: { $in: codes } }).lean();
+  certs.forEach((c) => (c.instruments || []).forEach((i) => { const r = ris.find((x) => x.code === i.code); if (r) Object.assign(i, { make: i.make || r.make, model: i.model || r.model, serial: i.serial || r.serial, calDate: i.calDate || r.calDate }); }));
+  const job = cert.job ? await M.Job.findById(cert.job).lean() : null;
+  await reportPdf(out, { reportNo: cert.reportNo || cert.number, certs, assets, client, site: cert.site, job, testedBy: cert.testedBy, approvedBy: cert.approvedBy, graphs, baseUrl: baseUrl(req) });
+}
 api.get('/certificates/:id/pdf', can('certificates'), ah(async (req, res) => {
   const c = await M.Certificate.findOne({ _id: req.params.id, ...own(req) }).populate('client').lean();
   if (!c) return res.status(404).end();
@@ -594,7 +610,24 @@ api.get('/certificates/:id/pdf', can('certificates'), ah(async (req, res) => {
     const inv = await M.Invoice.findById(c.invoice).lean();
     if (inv && inv.status !== 'Paid') return res.status(402).send('Certificate will be available after payment of invoice ' + inv.number);
   }
-  await pdf.certificatePdf(res, c, baseUrl(req));
+  if (req.query.format === 'single') return pdf.certificatePdf(res, c, baseUrl(req));
+  await renderReport(res, c, req, req.query.graphs === '1');
+}));
+// list of reports (one row per report no.)
+api.get('/reports', can('certificates'), ah(async (req, res) => {
+  const f = { ...own(req, 'client', true), status: { $ne: 'Superseded' } };
+  if (req.query.client && !isClient(req)) f.client = req.query.client;
+  const certs = await M.Certificate.find(f).populate('client', 'name').sort({ issueDate: -1 }).limit(3000).lean();
+  const map = new Map();
+  for (const c of certs) {
+    const k = c.reportNo || c.number;
+    const r = map.get(k) || { reportNo: k, certId: c._id, client: c.client, site: c.site, group: c.reportGroup || c.assetTag, service: c.service, testDate: c.testDate, issueDate: c.issueDate, nextDue: c.nextDue, tests: 0, assets: new Set(), pass: true, status: c.status };
+    r.tests++; r.assets.add(String(c.asset)); r.pass = r.pass && c.pass;
+    if (new Date(c.nextDue) < new Date(r.nextDue)) r.nextDue = c.nextDue;
+    map.set(k, r);
+  }
+  const q = String(req.query.q || '').toLowerCase();
+  res.json([...map.values()].map((r) => ({ ...r, assets: r.assets.size })).filter((r) => !q || `${r.reportNo} ${r.client?.name} ${r.group} ${r.service}`.toLowerCase().includes(q)));
 }));
 api.get('/certificates-zip', can('certificates'), ah(async (req, res) => {
   const f = { ...own(req), status: { $ne: 'Superseded' } };
@@ -604,10 +637,13 @@ api.get('/certificates-zip', can('certificates'), ah(async (req, res) => {
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', 'attachment; filename="certificates.zip"');
   const zip = new ZipArchive({ zlib: { level: 6 } }); zip.pipe(res);
+  const done = new Set();
   for (const c of certs) {
+    const k = c.reportNo || c.number;
+    if (done.has(k)) continue; done.add(k);
     const s = new PassThrough();
-    zip.append(s, { name: `${c.number.replace(/\//g, '-')}.pdf` });
-    await pdf.certificatePdf(s, c, baseUrl(req));
+    zip.append(s, { name: `${k.replace(/\//g, '-')}.pdf` });
+    await renderReport(s, c, req, req.query.graphs === '1');
   }
   zip.finalize();
 }));

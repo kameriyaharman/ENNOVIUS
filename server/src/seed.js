@@ -28,7 +28,7 @@ async function seed() {
     ['MN-02', 'Digital manometer', 'Testo 510', '3312', '0–100 hPa', 'Differential pressure', 'CC-3120', day(-90), day(275), 'KIT-01'],
   ];
   for (const [code, name, make, serial, range, usedFor, cert, calDate, dueDate, kit] of ri) {
-    const d = { code, name, make, serial, range, usedFor, calLab: 'NABL lab', calCertNo: cert, calDate, dueDate, kit: kits[kit]._id, calRequired: true };
+    const [mk1, ...mdl] = make.split(' '); const d = { code, name, make: mk1, model: mdl.join(' ') || undefined, serial, range, usedFor, calLab: 'NABL lab', calCertNo: cert, calDate, dueDate, kit: kits[kit]._id, calRequired: true };
     d.status = A.refStatus(d); await M.RefInstrument.create(d);
   }
   await M.RefInstrument.create({ code: 'AG-01', name: 'Aerosol generator', make: 'ATI TDA-4B', usedFor: 'PAO leak test', calRequired: false, status: 'No Cal Req', kit: kits['KIT-01']._id });
@@ -65,12 +65,13 @@ async function seed() {
 
   // ---- historical: Medisun HVAC + Krishna calibration, done via the real flow ----
   const tpl = { hvac: ['HV-VEL', 'HV-PAO', 'HV-NVPC', 'HV-DP'] };
-  async function flow({ client, site, items, eng, kit, daysAgo, readingsFor, approve = true, poNo }) {
+  async function flow({ client, site, items, eng, kit, daysAgo, readingsFor, approve = true, poNo, prepare }) {
     const q = new M.Quotation({ number: await nextNumber('quotation', { date: day(-daysAgo - 10) }), date: day(-daysAgo - 10), client: client._id, site, items, terms: [], createdBy: client.salesOwner, kindAttn: client.contacts[0].name, validTill: day(-daysAgo + 20), status: 'Sent', sentAt: day(-daysAgo - 9) });
     await A.computeQuote(q); await q.save();
     q.clientPO = { number: poNo || `PO/${Math.floor(Math.random() * 900 + 100)}`, date: day(-daysAgo - 5) };
     const wo = await A.quotationToWorkOrder(q, req);
     const lines = wo.assetLines;
+    if (prepare) await prepare(lines.map((l) => l.asset));
     const job = await M.Job.create({ number: await nextNumber('job', { date: day(-daysAgo) }), workOrder: wo._id, client: client._id, site, service: [...new Set(items.map((i) => i.service))].join(', '), engineers: [eng._id], kit: kit._id, dateFrom: day(-daysAgo), dateTo: day(-daysAgo), assets: lines.map((l) => l.asset), status: 'Started', checkIn: { at: day(-daysAgo), lat: 20.37, lng: 72.9 } });
     for (const l of lines) {
       const asset = await M.Asset.findById(l.asset).lean();
@@ -93,7 +94,7 @@ async function seed() {
   const hvacReadings = (asset, line) => {
     const iso = asset.isoClass || 'ISO 8';
     return (line.templates || []).map((t) => ({
-      'HV-VEL': { template: t, instruments: ['AN-03'], data: { isoClass: iso, roomVolume: (asset.roomArea || 30) * 3, filters: [{ id: 'F1', areaFt2: 4, readings: [92, 95, 90, 94, 93] }, { id: 'F2', areaFt2: 4, readings: [88, 90, 91, 89, 92] }, { id: 'F3', areaFt2: 4, readings: [96, 94, 95, 97, 93] }] } },
+      'HV-VEL': { template: t, instruments: ['AN-03'], data: { isoClass: iso, roomVolume: (asset.roomArea || 30) * 3, filters: [{ id: 'A01/HF/01', areaFt2: 6, readings: [92, 95, 90, 94, 93] }, { id: 'A01/HF/02', areaFt2: 6, readings: [88, 90, 91, 89, 92] }, { id: 'A01/HF/03', areaFt2: 6, readings: [96, 94, 95, 97, 93] }] } },
       'HV-PAO': { template: t, instruments: ['PH-03', 'AG-01'], data: { upstream: 22.4, filters: [{ id: 'F1', leak: 0.002 }, { id: 'F2', leak: 0.004 }, { id: 'F3', leak: 0.003 }] } },
       'HV-NVPC': { template: t, instruments: ['PC-02'], data: { isoClass: iso, area: asset.roomArea || 30, locations: Array.from({ length: 9 }, (_, i) => ({ id: `L${i + 1}`, p05: 18000 + i * 900, p50: 150 + i * 12 })) } },
       'HV-DP': { template: t, instruments: ['MN-02'], data: { pairs: [{ from: asset.name, to: 'Corridor', pa: 15 }] } },
@@ -106,11 +107,11 @@ async function seed() {
   // Medisun HVAC done ~178 days ago → due in ~2 days (6 M validity) → renewal engine fires
   const med = await flow({ client: C.medisun, site: 'Unit-1 Vapi', eng: U.rakesh, kit: kits['KIT-01'], daysAgo: 178, poNo: 'MP/PO/2605/112',
     items: [{ service: 'HVAC Validation', description: 'ISO 8 rooms – Velocity, ACPH, PAO, NVPC, DP', qty: 2, unit: 'Room', rate: 7500, templates: tpl.hvac }, { service: 'HVAC Validation', description: 'OT / clean room – Velocity, ACPH, PAO, NVPC, Recovery, DP, Lux, Sound', qty: 1, unit: 'Room', rate: 12000, templates: ['HV-VEL', 'HV-PAO', 'HV-NVPC', 'HV-DP'] }],
-    readingsFor: hvacReadings });
-  // name Medisun assets like the design
+    readingsFor: hvacReadings, prepare: async (ids) => {
+      const names = [['RM-A-01', 'Granulation', 'ISO 8', 36], ['RM-A-02', 'Compression-1', 'ISO 8', 32], ['RM-A-03', 'Dispensing', 'ISO 7', 18]];
+      for (let i = 0; i < ids.length && i < names.length; i++) await M.Asset.updateOne({ _id: ids[i] }, { tag: names[i][0], name: `${names[i][1]} room`, area: `Block A · ${names[i][1]}`, ahu: i < 2 ? 'GF-AHU-01' : 'GF-AHU-02', department: 'OSD Manufacturing', occupancy: 'At Rest', isoClass: names[i][2], roomArea: names[i][3], roomHeight: 3 });
+    } });
   const medAssets = await M.Asset.find({ workOrder: med.wo._id });
-  const names = [['RM-A-01', 'Granulation', 'ISO 8', 36], ['RM-A-02', 'Compression-1', 'ISO 8', 32], ['RM-A-03', 'Dispensing', 'ISO 7', 18]];
-  for (let i = 0; i < medAssets.length && i < names.length; i++) Object.assign(medAssets[i], { tag: names[i][0], name: `${names[i][1]} room`, area: `Block A · ${names[i][1]}`, isoClass: names[i][2], roomArea: names[i][3], roomHeight: 3 }), await medAssets[i].save();
   await M.Certificate.updateMany({ workOrder: med.wo._id }, { site: 'Unit-1 Vapi' });
   for (const a of medAssets) await M.Certificate.updateMany({ asset: a._id }, { assetTag: a.tag, assetName: a.name, area: a.area, isoClass: a.isoClass });
   // invoice issued 170 days ago, partly unpaid → overdue
@@ -132,6 +133,7 @@ async function seed() {
 
   // Zenith — job submitted, waiting QA
   await flow({ client: C.zenith, site: 'Daman', eng: U.rakesh, kit: kits['KIT-01'], daysAgo: 2, approve: false,
+    prepare: async (ids) => { for (let i = 0; i < ids.length; i++) await M.Asset.updateOne({ _id: ids[i] }, { tag: `ZF-R-0${i + 1}`, name: ['Granulation', 'Blending'][i] || `Room ${i + 1}`, ahu: 'AHU-03', department: 'Production', isoClass: 'ISO 8', roomArea: 30, roomHeight: 3 }); },
     items: [{ service: 'HVAC Validation', description: 'ISO 8 rooms – Velocity, ACPH, PAO, NVPC, DP', qty: 2, unit: 'Room', rate: 7500, templates: tpl.hvac }], readingsFor: hvacReadings });
 
   // Unicure — big calibration WO, open (unscheduled)
