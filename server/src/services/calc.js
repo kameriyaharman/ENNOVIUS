@@ -177,10 +177,13 @@ const calcs = {
       const rhStats = (cy.rhRows || []).length ? statsOf(cy.rhRows, cy.rhChannels || chs) : [];
       const vals = stats.filter((x) => x.min !== null);
       const overallMin = vals.length ? Math.min(...vals.map((x) => x.min)) : null, overallMax = vals.length ? Math.max(...vals.map((x) => x.max)) : null;
-      const f0 = format === 'autoclave' ? chs.map((ch, i) => ({ ch, f0: r(rows.reduce((acc, row) => { const t = num(row[i + 1]); return isNaN(t) ? acc : acc + dt * 10 ** ((t - zRef) / z); }, 0), 2) })) : [];
+      // F0 = Σ Δt·10^((T−121)/Z), each step rounded to 2 decimals (as in Ennovius F0 sheet: =ROUND(0.08*(10^((T-121)/10)),2), Δt 0.08 min for 5 s)
+      const f0 = format === 'autoclave' ? chs.map((ch, i) => ({ ch, f0: r(rows.reduce((acc, row) => { const t = num(row[i + 1]); return isNaN(t) ? acc : acc + r(dt * 10 ** ((t - zRef) / z), 2); }, 0), 2) })) : [];
       const exT = vals.filter((x) => (!isNaN(tMin) && x.min < tMin) || (!isNaN(tMax) && x.max > tMax)).map((x) => x.ch);
       const exRH = rhStats.filter((x) => x.min !== null && ((!isNaN(rhMin) && x.min < rhMin) || (!isNaN(rhMax) && x.max > rhMax))).map((x) => x.ch);
-      const f0Min = num(lim.f0Min ?? data.f0Min);
+      // F0 acceptance: NLT the sterilization hold time in minutes (15 min hold → F0 ≥ 15), unless set explicitly
+      const holdMin = hold ? r((sec(cy.sterEnd) - sec(cy.sterStart)) / 60, 1) : NaN;
+      const f0Min = format !== 'autoclave' ? NaN : !isNaN(num(data.f0Min)) ? num(data.f0Min) : !isNaN(num(data.sterMinutes)) ? num(data.sterMinutes) : !isNaN(holdMin) && holdMin > 0 ? holdMin : num(lim.f0Min);
       const f0Fail = !isNaN(f0Min) && f0.some((x) => x.f0 < f0Min);
       return {
         type: cy.type, readings: rows.length, stats, rhStats, overallMin, overallMax,
@@ -188,8 +191,8 @@ const calcs = {
         minAt: pick(stats, 'min', (a, b) => a < b), maxAt: pick(stats, 'max', (a, b) => a > b),
         rhMinAt: pick(rhStats, 'min', (a, b) => a < b), rhMaxAt: pick(rhStats, 'max', (a, b) => a > b),
         avgMin: vals.length ? r(vals.reduce((a, x) => a + x.min, 0) / vals.length, 1) : null, avgMax: vals.length ? r(vals.reduce((a, x) => a + x.max, 0) / vals.length, 1) : null,
-        f0, minF0: f0.length ? Math.min(...f0.map((x) => x.f0)) : null,
-        excursions: exT.length + exRH.length, excursionAt: [...exT, ...exRH], pass: vals.length > 0 && !exT.length && !exRH.length && !f0Fail,
+        f0, minF0: f0.length ? Math.min(...f0.map((x) => x.f0)) : null, f0Min: isNaN(f0Min) ? null : f0Min, f0Low: f0.filter((x) => !isNaN(f0Min) && x.f0 < f0Min).map((x) => x.ch),
+        excursions: exT.length + exRH.length, excursionAt: [...exT, ...exRH, ...(f0Fail ? f0.filter((x) => x.f0 < f0Min).map((x) => `${x.ch} (F0)`) : [])], pass: vals.length > 0 && !exT.length && !exRH.length && !f0Fail,
       };
     });
     const excursions = cycles.reduce((a, c) => a + (c.excursions || 0), 0);

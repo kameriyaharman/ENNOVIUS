@@ -490,7 +490,9 @@ async function validationPages(doc, { reportNo, certs, assets, client, site, tes
   const co = company.name;
   const rg = res.range || data.range || {};
   const unitT = '°C';
-  const acc = isRoom ? `${data.setPoint ? `${data.setPoint}${unitT} ± ${data.tolerance ?? ''}${unitT}` : `${rg.tMin}${unitT} to ${rg.tMax}${unitT}`}` : data.setPoint && data.tolerance ? `± ${data.tolerance}${unitT}` : `${rg.tMin} ${unitT} to ${rg.tMax} ${unitT}`;
+  const f0Acc = (res.cycles || []).find((x) => x.f0Min != null)?.f0Min;
+  const accBase = isRoom ? `${data.setPoint ? `${data.setPoint}${unitT} ± ${data.tolerance ?? ''}${unitT}` : `${rg.tMin}${unitT} to ${rg.tMax}${unitT}`}` : data.setPoint && data.tolerance ? `± ${data.tolerance}${unitT}` : `${rg.tMin} ${unitT} to ${rg.tMax} ${unitT}`;
+  const acc = isAC && f0Acc != null ? `${accBase}; F0 NLT ${f0Acc}` : accBase;
   const accRH = rg.rhMax != null && rg.rhMax !== '' ? `NMT ${rg.rhMax} %RH` : rg.rhMin != null && rg.rhMin !== '' ? `NLT ${rg.rhMin} %RH` : '—';
   const freq = data.interval ? (Number(data.interval) < 1 ? `${Math.round(Number(data.interval) * 60)} Seconds` : `${String(data.interval).padStart(2, '0')} minutes`) : '—';
   const nCh = String((data.loggers || []).length || (res.cycles?.[0]?.stats || []).length || '').padStart(2, '0');
@@ -592,8 +594,17 @@ async function validationPages(doc, { reportNo, certs, assets, client, site, tes
     y += h + 4;
   };
   // sensor-position diagram (schematic)
-  const diagram = (title, mark = {}) => {
+  const diagram = (title, mark = {}, img) => {
     newPage(title); heading(`${title}:`, { color: '#1c7ed6' });
+    if (img && /^data:image\/(png|jpe?g);base64,/.test(img)) {
+      try {
+        const note = Object.keys(mark).length ? Object.entries(mark).map(([k, v]) => `${v === 'min' ? 'Minimum' : 'Maximum'} Temperature Location: ${k}`).join('     ') : '';
+        const ih = VB - y - (note ? 22 : 6);
+        doc.image(Buffer.from(img.split(',')[1], 'base64'), VL, y, { fit: [VW, ih], align: 'center', valign: 'center' });
+        if (note) doc.font('B').fontSize(8.5).fillColor(DARK).text(note, VL, VB - 14, { width: VW, align: 'center' });
+        y = VB; return;
+      } catch (e) { /* fall back to schematic */ }
+    }
     const bx = VL + 120, by = y + 10, bw = VW - 300, bh = VB - y - 30;
     if (isRoom) {
       doc.rect(bx, by, bw, bh).lineWidth(1.4).stroke();
@@ -664,7 +675,7 @@ async function validationPages(doc, { reportNo, certs, assets, client, site, tes
   }
   // ---------- 4. sensor diagram ----------
   const tempCycles = cycles.filter((c) => (c.rows || []).length);
-  if (!isAC) diagram(`Diagram Indicating ${isRoom ? 'Sensors Locations' : 'Data Logger Positions'}`);
+  if (!isAC) diagram(`Diagram Indicating ${isRoom ? 'Sensors Locations' : 'Data Logger Positions'}`, {}, data.layout);
   // ---------- 5. cycles ----------
   for (const cy of cycles) {
     const cr = cy.res || {};
@@ -681,7 +692,7 @@ async function validationPages(doc, { reportNo, certs, assets, client, site, tes
       doc.font('B').fontSize(8.5).text('Conclusion: ', VL, y, { continued: true }).font('R').text(txt, { width: VW }); y += 30;
       continue;
     }
-    if (isAC) diagram(`Diagram Indicating Sensors Positions: ${cy.type}`);
+    if (isAC) diagram(`Diagram Indicating Sensors Positions: ${cy.type}`, {}, cy.layout || data.layout);
     newPage(`${isRoom ? 'Room' : 'Equipment'} & Mapping Details – ${cy.type}`);
     cycleDetails(cy);
     doc.font('R').fontSize(7.5).text(`Note: - ${isAC ? 'All the calculations of F0 Value, Summary Report and graphs of Temperature v/s Time, F0 Value are based on attached raw data.' : `The graph of Temperature v/s Time & Summary Report are based on attached raw data.`}`, VL, y); y += 14;
@@ -739,7 +750,8 @@ async function validationPages(doc, { reportNo, certs, assets, client, site, tes
       const scw = (VW - 100) / Math.max(st.length, 1);
       grid([{ h: 'Positions', w: 100, bold: true }, ...st.map((s) => ({ h: s.ch, w: scw }))], [['Average', ...st.map((s) => s.avg)], ['Minimum', ...st.map((s) => s.min)], ['Maximum', ...st.map((s) => s.max)], ['Difference', ...st.map((s) => s.diff)]], { headH: 13, rowH: 12 });
       y += 4; doc.font('B').fontSize(8).text('F0 Values at all Positions During Sterilization Period:', VL, y, { width: VW, align: 'center' }); y += 12;
-      grid([{ h: 'Positions', w: 100, bold: true }, ...(cr.f0 || []).map((s) => ({ h: s.ch, w: scw }))], [['F0 Value', ...(cr.f0 || []).map((s) => s.f0)]], { headH: 13, rowH: 12 });
+      grid([{ h: 'Positions', w: 100, bold: true }, ...(cr.f0 || []).map((s) => ({ h: s.ch, w: scw }))], [['F0 Value', ...(cr.f0 || []).map((s) => s.f0)], ...(cr.f0Min != null ? [[`Acceptance (NLT ${cr.f0Min})`, ...(cr.f0 || []).map((s) => (s.f0 >= cr.f0Min ? 'Complies' : 'Does not comply'))]] : [])], { headH: 13, rowH: 12 });
+      if (cr.f0Min != null) { y += 4; doc.font('R').fontSize(7.5).text(`F0 acceptance: F0 value at every position shall be NLT the sterilization hold time (${cr.f0Min} minutes). Minimum F0 observed: ${cr.minF0} at ${(cr.f0 || []).find((x) => x.f0 === cr.minF0)?.ch || '—'}.`, VL, y, { width: VW, align: 'center' }); y += 12; }
     } else {
       newPage(isRoom ? 'Summary Report' : 'Summary Report & Conclusion');
       doc.font('B').fontSize(10).text('SUMMARY REPORT', VL, y, { width: VW, align: 'center' }); y += 14;
@@ -779,7 +791,7 @@ async function validationPages(doc, { reportNo, certs, assets, client, site, tes
       }
     }
   }
-  if (isRoom && tempCycles.length) { const cr = tempCycles[0].res || {}; const mark = {}; if (cr.minAt) mark[cr.minAt.ch] = 'min'; if (cr.maxAt) mark[cr.maxAt.ch] = 'max'; diagram('Diagram Indicating Minimum & Maximum Temperature Locations', mark); }
+  if (isRoom && tempCycles.length) { const cr = tempCycles[0].res || {}; const mark = {}; if (cr.minAt) mark[cr.minAt.ch] = 'min'; if (cr.maxAt) mark[cr.maxAt.ch] = 'max'; diagram('Diagram Indicating Minimum & Maximum Temperature Locations', mark, data.layoutMinMax || data.layout); }
   // ---------- conclusion & annexure ----------
   newPage(isAC ? 'Conclusion & Annexure' : 'Annexure');
   if (isAC) {

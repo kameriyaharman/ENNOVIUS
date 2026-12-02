@@ -69,6 +69,7 @@ const ClientSchema = new Schema({
   billingAddress: String,
   creditDays: { type: Number, default: 30 },
   tdsPercent: { type: Number, default: 2 },
+  validity: [{ _id: false, service: String, months: Number }], // per-client report validity, e.g. HVAC Validation 6 months
   salesOwner: { type: Id, ref: 'User' },
   sites: [SiteSchema],
   contacts: [ContactSchema],

@@ -23,9 +23,11 @@ async function computeQuote(q) {
 async function quotationToWorkOrder(q, req) {
   const templates = await getSetting('templates');
   const tByCode = Object.fromEntries(templates.map((t) => [t.code, t]));
+  const qClient = await M.Client.findById(q.client).lean();
   const scope = q.items.map((it) => {
     const tps = it.templates?.length ? it.templates : [];
-    const v = Math.min(...tps.map((c) => tByCode[c]?.validityMonths || 12), 12);
+    const ov = clientValidity(qClient, it.service);
+    const v = ov || Math.min(...tps.map((c) => tByCode[c]?.validityMonths || 12), 12);
     return { service: it.service, test: it.description, qty: it.qty, unit: it.unit, rate: Math.round(it.rate * (1 - (it.disc || 0) / 100)), templates: tps, standard: tps.map((c) => tByCode[c]?.standard).filter(Boolean).join(', '), validityMonths: isFinite(v) ? v : 12 };
   });
   const wo = await M.WorkOrder.create({
@@ -110,10 +112,17 @@ async function evaluateReading(reading, asset) {
 }
 
 // ---------- QA approve → certificates → invoice draft ----------
+// client-specific validity (e.g. HVAC 6 months for one client, 12 for another)
+function clientValidity(client, service) {
+  const v = (client?.validity || []).find((x) => x.service === service && Number(x.months) > 0);
+  return v ? Number(v.months) : null;
+}
+
 async function approveJob(job, req, { remark, checklist } = {}) {
   if (job.engineers.some((e) => String(e) === String(req.user._id))) throw new Error('Maker–checker: the engineer who did this job cannot approve it.');
   const templates = await getSetting('templates');
   const wo = await M.WorkOrder.findById(job.workOrder);
+  const jobClient = await M.Client.findById(wo?.client || job.client).lean();
   const engineers = await M.User.find({ _id: { $in: job.engineers } }).lean();
   const testedBy = engineers.map((e) => e.name).join(', ');
   const certs = [];
@@ -130,7 +139,7 @@ async function approveJob(job, req, { remark, checklist } = {}) {
     const asset = await M.Asset.findById(r.asset);
     if (!asset) continue;
     const testDate = r.at || job.checkIn?.at || issueDate;
-    const validity = t.validityMonths || asset.frequencyMonths || 12;
+    const validity = clientValidity(jobClient, t.service || asset.service) || t.validityMonths || asset.frequencyMonths || 12;
     const nextDue = new Date(addMonths(testDate, validity).getTime() - 86400e3);
     const isCal = t.calc === 'calibration' || t.calc === 'mapping'; // IS####FY/ID — calibration & thermal validation formats
     const group = (asset.type === 'Room' && asset.ahu) ? asset.ahu : asset.tag;

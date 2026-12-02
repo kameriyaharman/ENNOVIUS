@@ -105,14 +105,19 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
       const cyc = d.cycles || [];
       const setCy = (i, patch) => { const a = cyc.map((x) => ({ ...x })); a[i] = { ...a[i], ...patch }; set('cycles', a); };
       const typeList = fmt === 'autoclave' ? ['Empty Chamber Heat Distribution Cycle', 'Half Load Heat Distribution Cycle', 'Full Load Heat Penetration Cycle'] : fmt === 'equipment' ? ['Empty Cycle', 'Loaded Cycle'] : ['Mapping'];
-      const upload = (i, key) => <label className="btn sm">{key === 'rh' ? 'RH' : 'Temperature'} raw data CSV<input type="file" accept=".csv,.txt" hidden onChange={async (e) => {
-        const p = csvToCycle(await e.target.files[0].text());
+      const upload = (i, key) => <label className="btn sm">{key === 'rh' ? 'RH' : 'Temperature'} raw data (Excel / CSV)<input type="file" accept=".csv,.txt,.xlsx,.xls,.xlsm" hidden onChange={async (e) => {
+        const p = await fileToCycle(e.target.files[0]); e.target.value = '';
+        if (!p.rows.length) return alert('No readings found. The sheet needs a Time column and one column per position.');
         if (key === 'rh') setCy(i, { rhRows: p.rows, rhChannels: p.channels });
         else {
           setCy(i, { rows: p.rows, channels: p.channels, date: cyc[i].date || p.date, start: cyc[i].start || p.rows[0]?.[0], end: cyc[i].end || p.rows[p.rows.length - 1]?.[0] });
           if (!(d.loggers || []).length) onChange({ ...d, cycles: cyc.map((x, j) => (j === i ? { ...x, rows: p.rows, channels: p.channels, date: x.date || p.date, start: x.start || p.rows[0]?.[0], end: x.end || p.rows[p.rows.length - 1]?.[0] } : x)), loggers: p.channels.map((ch) => ({ pos: ch, ch, id: '' })) });
         }
       }} /></label>;
+      const layoutPick = (label, get, put) => <span className="row" style={{ gap: 6, alignItems: 'center' }}>
+        {get() ? <><img src={get()} alt="" style={{ height: 46, border: '1px solid #ccc' }} />{!readOnly && <button className="btn sm ghost" onClick={() => put(undefined)}>✕</button>}</> : null}
+        {!readOnly && <label className="btn sm">{get() ? 'Replace' : label}<input type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) put(await imageToDataUrl(f)); }} /></label>}
+      </span>;
       body = <>
         <div className="row small" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
           Report format <select className="in sm" style={{ width: 230 }} disabled={readOnly} value={fmt} onChange={(e) => set('format', e.target.value)}><option value="room">Room / area T & RH mapping (Val-Room Mapping)</option><option value="equipment">Equipment mapping (Val-Equipment)</option><option value="autoclave">Autoclave HD / HP with F0 (Val-Autoclave)</option></select>
@@ -121,9 +126,14 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
           {fmt === 'room' && <>RH % NLT {inp(rg.rhMin, (v) => setRg('rhMin', v), 50)} NMT {inp(rg.rhMax, (v) => setRg('rhMax', v), 50)}</>}
         </div>
         <div className="row small" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
-          Reading interval (min) {inp(d.interval, (v) => set('interval', v), 60)} <span className="muted">(30 s = 0.5)</span> Duration (h) {inp(d.hours, (v) => set('hours', v), 60)}
+          Reading interval (min) {inp(d.interval, (v) => set('interval', v), 60)} <span className="muted">(Δt: 5 s = 0.08, 30 s = 0.5, 1 min = 1)</span> Duration (h) {inp(d.hours, (v) => set('hours', v), 60)}
           {fmt === 'autoclave' && <>Sterilization period (min) {inp(d.sterMinutes, (v) => set('sterMinutes', v), 60)}</>}
           {fmt === 'room' && <>Routine monitoring location {t(d.monitorAt, (v) => set('monitorAt', v), 60)}</>}
+        </div>
+        <div className="row small" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+          <b>Layout (sensor positions)</b> {layoutPick('Attach layout image', () => d.layout, (v) => set('layout', v))}
+          {fmt === 'room' && <><b>Min / max locations layout</b> {layoutPick('Attach', () => d.layoutMinMax, (v) => set('layoutMinMax', v))}</>}
+          <span className="muted">JPG / PNG — printed on the diagram page. Without it, the report draws a schematic.</span>
         </div>
         <div className="bold small">Data loggers / sensors</div>
         <table className="tbl"><thead><tr><th>Position</th><th>Logger / sensor ID</th><th>Serial no.</th><th>Certificate no.</th><th>Raw-data column</th>{fmt !== 'room' && <th>Level</th>}<th>Result</th><th /></tr></thead><tbody>
@@ -144,6 +154,7 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
             Date {inp(cy.date?.slice?.(0, 10), (v) => setCy(i, { date: v }), 130, 'date')}
             {!ev && <>End date {inp(cy.endDate?.slice?.(0, 10), (v) => setCy(i, { endDate: v }), 130, 'date')} Start {t(cy.start, (v) => setCy(i, { start: v }), 70)} End {t(cy.end, (v) => setCy(i, { end: v }), 70)}</>}
             {fmt === 'autoclave' && <>Sterilization start {t(cy.sterStart, (v) => setCy(i, { sterStart: v }), 70)} end {t(cy.sterEnd, (v) => setCy(i, { sterEnd: v }), 70)}</>}
+            {fmt === 'autoclave' && <>Layout for this cycle {layoutPick('Attach', () => cy.layout, (v) => setCy(i, { layout: v }))}</>}
             {!readOnly && <button className="btn sm ghost" onClick={() => set('cycles', cyc.filter((_, j) => j !== i))}>✕</button>}
           </div>
           {ev ? <div className="small" style={{ marginTop: 4 }}>
@@ -152,7 +163,7 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
           </div> : <div className="row small" style={{ marginTop: 4, gap: 6, flexWrap: 'wrap' }}>
             {!readOnly && upload(i, 't')} {!readOnly && fmt === 'room' && upload(i, 'rh')}
             <span className="muted">{(cy.rows || []).length} temp. readings × {(cy.channels || []).length} positions{(cy.rhRows || []).length ? ` · ${(cy.rhRows || []).length} RH readings` : ''}</span>
-            {cr.stats && <span>· Min {cr.overallMin} / Max {cr.overallMax} °C{cr.minF0 != null ? ` · min F0 ${cr.minF0}` : ''} · <b className={cr.pass ? 'ok-t' : 'bad-t'}>{cr.pass ? 'within limits' : `excursion ${(cr.excursionAt || []).join(', ')}`}</b></span>}
+            {cr.stats && <span>· Min {cr.overallMin} / Max {cr.overallMax} °C{cr.minF0 != null ? ` · min F0 ${cr.minF0} (NLT ${cr.f0Min ?? '—'})` : ''} · <b className={cr.pass ? 'ok-t' : 'bad-t'}>{cr.pass ? 'within limits' : `excursion ${(cr.excursionAt || []).join(', ')}`}</b></span>}
           </div>}
         </div>; })}
         <datalist id={`cyt-${fmt}`}>{typeList.map((x) => <option key={x} value={x} />)}</datalist>
@@ -183,21 +194,68 @@ export function csvToLoggers(txt) {
   return heads.map((h, i) => ({ id: h, min: Math.min(...cols[i]), max: Math.max(...cols[i]), avg: Math.round((cols[i].reduce((a, b) => a + b, 0) / (cols[i].length || 1)) * 10) / 10 })).filter((l) => isFinite(l.min) && !/time|date/i.test(l.id));
 }
 
-// Raw logger export → { channels, rows:[[time, v1…]], date }. Accepts "Date,Time,P1,P2…", "Date Time,P1…" or "Time,P1…".
-export function csvToCycle(txt) {
-  const lines = txt.trim().split(/\r?\n/).filter((l) => l.trim());
-  const sep = lines[0].includes(';') && !lines[0].includes(',') ? ';' : lines[0].includes('\t') ? '\t' : ',';
-  const heads = lines[0].split(sep).map((x) => x.trim().replace(/^"|"$/g, ''));
-  let ti = heads.findIndex((h) => /time/i.test(h)); const di = heads.findIndex((h) => /date/i.test(h) && !/time/i.test(h));
-  if (ti < 0) ti = di >= 0 ? di : 0;
-  const chIdx = heads.map((h, i) => i).filter((i) => i !== ti && i !== di && heads[i]);
+// Raw logger export (CSV or Excel) → { channels, rows:[[time, v1…]], date }.
+// Handles "Date,Time,P1,P2…", a combined "Date Time" column, a units row (°C / %RH) under the names, and Excel time serials.
+const two = (n) => String(n).padStart(2, '0');
+const fracToTime = (v) => { const sec = Math.round((v % 1) * 86400) % 86400; return `${two(Math.floor(sec / 3600))}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`; };
+export function parseGrid(grid) {
+  const g = grid.map((r) => (r || []).map((c) => (typeof c === 'string' ? c.trim() : c)));
+  let hr = g.slice(0, 8).findIndex((r) => r.some((c) => typeof c === 'string' && /time/i.test(c)));
+  if (hr < 0) hr = 0;
+  const H = g[hr] || [];
+  let ti = H.findIndex((c) => typeof c === 'string' && /time/i.test(c)); const di = H.findIndex((c) => typeof c === 'string' && /date/i.test(c) && !/time/i.test(c));
+  if (ti < 0) ti = 0;
+  const width = Math.max(...g.slice(0, hr + 1).map((r) => r.length));
+  const isUnit = (c) => /^(°|º|deg|%|rh\b|c$)/i.test(String(c)) || /^°?[CF]$/i.test(String(c));
+  const names = [];
+  for (let j = 0; j < width; j++) {
+    if (j === ti || j === di) continue;
+    let nm = null;
+    for (let i = 0; i <= hr; i++) { const c = g[i]?.[j]; if (c !== undefined && c !== null && c !== '' && !isUnit(c) && !/^(date|time)$/i.test(String(c))) { nm = String(c); break; } }
+    if (nm) names.push([j, nm]);
+  }
+  const timeOf = (c) => {
+    if (c instanceof Date) return `${two(c.getHours())}:${two(c.getMinutes())}:${two(c.getSeconds())}`;
+    if (typeof c === 'number') return fracToTime(c);
+    const m = String(c ?? '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? `${two(m[1])}:${m[2]}:${two(m[3] || 0)}` : null;
+  };
   let date;
-  const rows = lines.slice(1).map((l) => {
-    const c = l.split(sep).map((x) => x.trim().replace(/^"|"$/g, ''));
-    const raw = c[ti] || '';
-    const tm = (raw.match(/\d{1,2}:\d{2}(:\d{2})?/) || [raw])[0];
-    if (!date) { const dm = (di >= 0 ? c[di] : raw).match(/(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})/); if (dm) date = dm[1].length === 4 ? `${dm[1]}-${dm[2].padStart(2, '0')}-${dm[3].padStart(2, '0')}` : `${dm[3].length === 2 ? '20' + dm[3] : dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}`; }
-    return [tm, ...chIdx.map((i) => { const v = Number(String(c[i] ?? '').replace(',', '.')); return c[i] === undefined || c[i] === '' || isNaN(v) ? '' : v; })];
-  }).filter((r) => r[0]);
-  return { channels: chIdx.map((i) => heads[i]), rows, date };
+  const dateOf = (c) => {
+    if (typeof c === 'number' && c > 20000) { const d = new Date(Math.round((Math.floor(c) - 25569) * 86400e3)); return d.toISOString().slice(0, 10); }
+    const dm = String(c ?? '').match(/(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})/);
+    if (!dm) return undefined;
+    return dm[1].length === 4 ? `${dm[1]}-${two(dm[2])}-${two(dm[3])}` : `${dm[3].length === 2 ? '20' + dm[3] : dm[3]}-${two(dm[2])}-${two(dm[1])}`;
+  };
+  const rows = [];
+  for (const r of g.slice(hr + 1)) {
+    const t = timeOf(r[ti]); if (!t) continue;
+    const vals = names.map(([j]) => { const v = typeof r[j] === 'number' ? r[j] : Number(String(r[j] ?? '').replace(',', '.')); return r[j] === undefined || r[j] === null || r[j] === '' || isNaN(v) ? '' : Math.round(v * 100) / 100; });
+    if (vals.every((v) => v === '')) continue;
+    if (!date) date = dateOf(di >= 0 ? r[di] : r[ti]);
+    rows.push([t, ...vals]);
+  }
+  return { channels: names.map(([, n]) => n), rows, date };
+}
+export function csvToCycle(txt) {
+  const lines = txt.trim().split(/\r?\n/);
+  const sep = lines[0].includes(';') && !lines[0].includes(',') ? ';' : lines[0].includes('\t') ? '\t' : ',';
+  return parseGrid(lines.map((l) => l.split(sep).map((x) => x.trim().replace(/^"|"$/g, ''))));
+}
+// .xlsx / .xls / .csv file → parsed cycle. For Excel, uses the sheet named like "Graph Data" if present, else the first sheet with a Time column.
+export async function fileToCycle(file) {
+  if (!/\.xlsx?$|\.xlsm$/i.test(file.name)) return csvToCycle(await file.text());
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const grids = wb.SheetNames.map((n) => [n, XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, blankrows: false })]);
+  const hasTime = ([, g]) => g.slice(0, 8).some((r) => (r || []).some((c) => typeof c === 'string' && /time/i.test(c)));
+  const pick = grids.find((x) => /graph/i.test(x[0]) && hasTime(x)) || grids.find((x) => /raw|data/i.test(x[0]) && hasTime(x)) || grids.find(hasTime) || grids[0];
+  return { ...parseGrid(pick[1]), sheet: pick[0] };
+}
+// image file → compressed JPEG data URL (for layout / sensor-position diagrams)
+export function imageToDataUrl(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.85)); };
+    img.onerror = rej; img.src = url;
+  });
 }
