@@ -32,7 +32,9 @@ const templates = [
     { param: 'Particles ≥0.5µm (/m³)', limit: 352000, op: '<=' }, { param: 'CO (ppm)', limit: 5, op: '<=' }, { param: 'CO₂ (ppm)', limit: 500, op: '<=' }] } },
   { code: 'PS-01', name: 'Pure steam quality', service: 'Pure Steam Test', calc: 'checks', standard: 'BS EN 285', validityMonths: 12, prefix: 'PS', limits: { checks: [
     { param: 'Dryness value', limit: 0.95, op: '>=' }, { param: 'NCG (%)', limit: 3.5, op: '<=' }, { param: 'Superheat (°C)', limit: 25, op: '<=' }] } },
-  { code: 'MP-01', name: 'Temperature & RH mapping', service: 'Temp & RH Mapping', calc: 'mapping', standard: 'WHO TRS 961 Annex 9', validityMonths: 24, prefix: 'MP', limits: { tMin: 2, tMax: 8 } },
+  { code: 'MP-01', name: 'Temperature & RH mapping (room / warehouse / cold room)', service: 'Temp & RH Mapping', calc: 'mapping', standard: 'WHO TRS 961 Annex 9', validityMonths: 24, prefix: 'MP', limits: { tMin: 2, tMax: 8, format: 'room' } },
+  { code: 'MP-EQ-01', name: 'Equipment temperature mapping (incubator / oven / fridge / chamber)', service: 'Equipment Validation', calc: 'mapping', standard: 'In-house SOP', validityMonths: 12, prefix: 'MP', limits: { tMin: 43, tMax: 47, format: 'equipment' } },
+  { code: 'MP-AC-01', name: 'Autoclave heat distribution / penetration (F0)', service: 'Equipment Validation', calc: 'mapping', standard: 'HTM 2010 / EN 285', validityMonths: 12, prefix: 'MP', limits: { tMin: 121, tMax: 124, format: 'autoclave', tRef: 121, z: 10 } },
   { code: 'CSV-01', name: 'CSV / PLC IQ-OQ-PQ', service: 'CSV / PLC Validation', calc: 'checklist', standard: 'GAMP 5', validityMonths: 12, prefix: 'CSV', limits: {} },
 ];
 

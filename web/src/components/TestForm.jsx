@@ -97,13 +97,74 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
       body = <table className="tbl"><thead><tr><th>Parameter</th><th>Observed</th><th>Acceptance</th><th>Gas detector tube (batch / QC no. / expiry)</th><th>Result</th></tr></thead><tbody>{rows.map((c, i) => <tr key={i}><td>{c.param}</td><td>{inp(c.value, (v) => { const a = rows.map((x) => ({ ...x })); a[i].value = v; set('checks', a); }, 100)}</td><td>{c.op} {c.limit}</td><td>{inp(c.tube, (v) => { const a = rows.map((x) => ({ ...x })); a[i].tube = v; set('checks', a); }, 200, 'text')}</td><td>{res.checks?.[i] && (res.checks[i].pass ? <span className="ok-t">Complies</span> : <span className="bad-t">Fails</span>)}</td></tr>)}</tbody></table>;
       break;
     }
-    case 'mapping':
+    case 'mapping': {
+      const fmt = d.format || template.limits?.format || 'room';
+      const rg = d.range || {};
+      const setRg = (k, v) => set('range', { ...rg, [k]: v });
+      const t = (val, on, w = 110) => inp(val, on, w, 'text');
+      const cyc = d.cycles || [];
+      const setCy = (i, patch) => { const a = cyc.map((x) => ({ ...x })); a[i] = { ...a[i], ...patch }; set('cycles', a); };
+      const typeList = fmt === 'autoclave' ? ['Empty Chamber Heat Distribution Cycle', 'Half Load Heat Distribution Cycle', 'Full Load Heat Penetration Cycle'] : fmt === 'equipment' ? ['Empty Cycle', 'Loaded Cycle'] : ['Mapping'];
+      const upload = (i, key) => <label className="btn sm">{key === 'rh' ? 'RH' : 'Temperature'} raw data CSV<input type="file" accept=".csv,.txt" hidden onChange={async (e) => {
+        const p = csvToCycle(await e.target.files[0].text());
+        if (key === 'rh') setCy(i, { rhRows: p.rows, rhChannels: p.channels });
+        else {
+          setCy(i, { rows: p.rows, channels: p.channels, date: cyc[i].date || p.date, start: cyc[i].start || p.rows[0]?.[0], end: cyc[i].end || p.rows[p.rows.length - 1]?.[0] });
+          if (!(d.loggers || []).length) onChange({ ...d, cycles: cyc.map((x, j) => (j === i ? { ...x, rows: p.rows, channels: p.channels, date: x.date || p.date, start: x.start || p.rows[0]?.[0], end: x.end || p.rows[p.rows.length - 1]?.[0] } : x)), loggers: p.channels.map((ch) => ({ pos: ch, ch, id: '' })) });
+        }
+      }} /></label>;
       body = <>
-        <div className="row small" style={{ marginBottom: 6 }}>Range °C {inp(d.range?.tMin ?? template.limits?.tMin, (v) => set('range', { ...(d.range || {}), tMin: v }))} to {inp(d.range?.tMax ?? template.limits?.tMax, (v) => set('range', { ...(d.range || {}), tMax: v }))} Duration (h) {inp(d.hours, (v) => set('hours', v))} Interval (min) {inp(d.interval, (v) => set('interval', v))}</div>
-        <table className="tbl"><thead><tr><th>Logger</th><th>Position</th><th>Min</th><th>Max</th><th>Avg</th><th /></tr></thead><tbody>{(d.loggers || []).map((l, i) => <tr key={i}><td>{inp(l.id, (v) => setRow('loggers', i, 'id', v), 80, 'text')}</td><td>{inp(l.pos, (v) => setRow('loggers', i, 'pos', v), 80, 'text')}</td><td>{inp(l.min, (v) => setRow('loggers', i, 'min', v))}</td><td>{inp(l.max, (v) => setRow('loggers', i, 'max', v))}</td><td>{inp(l.avg, (v) => setRow('loggers', i, 'avg', v))}</td><td>{res.loggers?.[i]?.excursion && <span className="bad-t">excursion</span>} {X('loggers', i)}</td></tr>)}</tbody></table>
-        {!readOnly && <><button className="btn sm" onClick={() => addRow('loggers', { id: `DL-0${(d.loggers || []).length + 5}`, pos: `${(d.loggers || []).length + 1}` })}>+ Logger</button> <label className="btn sm">Upload logger CSV<input type="file" accept=".csv" hidden onChange={async (e) => { const txt = await e.target.files[0].text(); set('loggers', csvToLoggers(txt)); }} /></label></>}
-        <div className="small muted">CSV: one column per logger (header = logger ID), one row per reading → min/max/avg computed.</div>
+        <div className="row small" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+          Report format <select className="in sm" style={{ width: 230 }} disabled={readOnly} value={fmt} onChange={(e) => set('format', e.target.value)}><option value="room">Room / area T & RH mapping (Val-Room Mapping)</option><option value="equipment">Equipment mapping (Val-Equipment)</option><option value="autoclave">Autoclave HD / HP with F0 (Val-Autoclave)</option></select>
+          Set point °C {inp(d.setPoint, (v) => set('setPoint', v), 60)} ± {inp(d.tolerance, (v) => set('tolerance', v), 50)}
+          Acceptance °C {inp(rg.tMin ?? template.limits?.tMin, (v) => setRg('tMin', v), 60)} to {inp(rg.tMax ?? template.limits?.tMax, (v) => setRg('tMax', v), 60)}
+          {fmt === 'room' && <>RH % NLT {inp(rg.rhMin, (v) => setRg('rhMin', v), 50)} NMT {inp(rg.rhMax, (v) => setRg('rhMax', v), 50)}</>}
+        </div>
+        <div className="row small" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+          Reading interval (min) {inp(d.interval, (v) => set('interval', v), 60)} <span className="muted">(30 s = 0.5)</span> Duration (h) {inp(d.hours, (v) => set('hours', v), 60)}
+          {fmt === 'autoclave' && <>Sterilization period (min) {inp(d.sterMinutes, (v) => set('sterMinutes', v), 60)}</>}
+          {fmt === 'room' && <>Routine monitoring location {t(d.monitorAt, (v) => set('monitorAt', v), 60)}</>}
+        </div>
+        <div className="bold small">Data loggers / sensors</div>
+        <table className="tbl"><thead><tr><th>Position</th><th>Logger / sensor ID</th><th>Serial no.</th><th>Certificate no.</th><th>Raw-data column</th>{fmt !== 'room' && <th>Level</th>}<th>Result</th><th /></tr></thead><tbody>
+          {(d.loggers || []).map((l, i) => { const st = res.cycles?.find((c) => !c.event)?.stats?.find((x) => x.ch === (l.ch || l.pos)); return <tr key={i}><td>{t(l.pos, (v) => setRow('loggers', i, 'pos', v), 50)}</td><td>{t(l.id, (v) => setRow('loggers', i, 'id', v), 100)}</td><td>{t(l.serial, (v) => setRow('loggers', i, 'serial', v), 90)}</td><td>{t(l.certNo, (v) => setRow('loggers', i, 'certNo', v), 120)}</td><td>{t(l.ch, (v) => setRow('loggers', i, 'ch', v), 60)}</td>
+            {fmt !== 'room' && <td><select className="in sm" disabled={readOnly} value={l.level || ''} onChange={(e) => setRow('loggers', i, 'level', e.target.value)}><option value="">auto</option><option>Top</option><option>Middle</option><option>Bottom</option></select></td>}
+            <td className="small">{st ? `${st.min}–${st.max} (avg ${st.avg})` : l.min != null ? `${l.min}–${l.max}` : ''} {res.loggers?.[i]?.excursion && <span className="bad-t">excursion</span>}</td><td>{X('loggers', i)}</td></tr>; })}
+        </tbody></table>
+        {!readOnly && <button className="btn sm" onClick={() => addRow('loggers', { pos: `${fmt === 'room' ? 'L' : 'P'}${(d.loggers || []).length + 1}` })}>+ Logger</button>}
+        <div className="bold small" style={{ marginTop: 10 }}>Loggers were calibrated by using (master instruments)</div>
+        <table className="tbl"><thead><tr><th>Instrument</th><th>Make / Model</th><th>ID / Serial no.</th><th>Certificate no.</th><th>Next due</th><th /></tr></thead><tbody>
+          {(d.masters || []).map((m, i) => <tr key={i}><td>{t(m.name, (v) => setRow('masters', i, 'name', v), 200)}</td><td>{t(m.makeModel, (v) => setRow('masters', i, 'makeModel', v))}</td><td>{t(m.serial, (v) => setRow('masters', i, 'serial', v))}</td><td>{t(m.certNo, (v) => setRow('masters', i, 'certNo', v))}</td><td>{inp(m.due, (v) => setRow('masters', i, 'due', v), 130, 'date')}</td><td>{X('masters', i)}</td></tr>)}
+        </tbody></table>
+        {!readOnly && <button className="btn sm" onClick={() => addRow('masters', {})}>+ Master</button>}
+        <div className="bold small" style={{ marginTop: 10 }}>Cycles (raw data from the logger software, CSV: Time column + one column per position)</div>
+        {cyc.map((cy, i) => { const cr = res.cycles?.[i] || {}; const ev = (cy.events || []).length || /door|power/i.test(cy.type || ''); return <div key={i} className="card" style={{ padding: 8, marginBottom: 6 }}>
+          <div className="row small" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <b>{i + 1}.</b> <input className="in sm" style={{ width: 250 }} list={`cyt-${fmt}`} disabled={readOnly} value={cy.type || ''} onChange={(e) => setCy(i, { type: e.target.value })} />
+            Date {inp(cy.date?.slice?.(0, 10), (v) => setCy(i, { date: v }), 130, 'date')}
+            {!ev && <>End date {inp(cy.endDate?.slice?.(0, 10), (v) => setCy(i, { endDate: v }), 130, 'date')} Start {t(cy.start, (v) => setCy(i, { start: v }), 70)} End {t(cy.end, (v) => setCy(i, { end: v }), 70)}</>}
+            {fmt === 'autoclave' && <>Sterilization start {t(cy.sterStart, (v) => setCy(i, { sterStart: v }), 70)} end {t(cy.sterEnd, (v) => setCy(i, { sterEnd: v }), 70)}</>}
+            {!readOnly && <button className="btn sm ghost" onClick={() => set('cycles', cyc.filter((_, j) => j !== i))}>✕</button>}
+          </div>
+          {ev ? <div className="small" style={{ marginTop: 4 }}>
+            <table className="tbl"><thead><tr><th>Description</th><th>Date</th><th>Time</th></tr></thead><tbody>{(cy.events || []).map((e, k) => <tr key={k}><td>{e.desc}</td><td>{inp(e.date, (v) => { const a = cy.events.map((x) => ({ ...x })); a[k].date = v; setCy(i, { events: a }); }, 130, 'date')}</td><td>{t(e.time, (v) => { const a = cy.events.map((x) => ({ ...x })); a[k].time = v; setCy(i, { events: a }); }, 80)}</td></tr>)}</tbody></table>
+            {/power/i.test(cy.type) ? 'Power off for' : 'Door open for'} {inp(cy.minutes, (v) => setCy(i, { minutes: v }), 50)} min · {/power/i.test(cy.type) ? 'maintained acceptance criteria for' : 'regained acceptance criteria within'} {inp(cy.recoverMin, (v) => setCy(i, { recoverMin: v }), 50)} min
+          </div> : <div className="row small" style={{ marginTop: 4, gap: 6, flexWrap: 'wrap' }}>
+            {!readOnly && upload(i, 't')} {!readOnly && fmt === 'room' && upload(i, 'rh')}
+            <span className="muted">{(cy.rows || []).length} temp. readings × {(cy.channels || []).length} positions{(cy.rhRows || []).length ? ` · ${(cy.rhRows || []).length} RH readings` : ''}</span>
+            {cr.stats && <span>· Min {cr.overallMin} / Max {cr.overallMax} °C{cr.minF0 != null ? ` · min F0 ${cr.minF0}` : ''} · <b className={cr.pass ? 'ok-t' : 'bad-t'}>{cr.pass ? 'within limits' : `excursion ${(cr.excursionAt || []).join(', ')}`}</b></span>}
+          </div>}
+        </div>; })}
+        <datalist id={`cyt-${fmt}`}>{typeList.map((x) => <option key={x} value={x} />)}</datalist>
+        {!readOnly && <div className="row" style={{ gap: 6 }}>
+          <button className="btn sm" onClick={() => set('cycles', [...cyc, { type: typeList[Math.min(cyc.filter((c) => !(c.events || []).length).length, typeList.length - 1)] }])}>+ Data cycle</button>
+          {fmt === 'equipment' && <><button className="btn sm" onClick={() => set('cycles', [...cyc, { type: 'Door Opening Cycle', events: [{ desc: 'Door Open' }, { desc: 'Door Close' }] }])}>+ Door opening cycle</button>
+            <button className="btn sm" onClick={() => set('cycles', [...cyc, { type: 'Power Failure Cycle', events: [{ desc: 'Power Off' }, { desc: 'Power On' }] }])}>+ Power failure cycle</button></>}
+        </div>}
+        {!cyc.length && <div className="small muted" style={{ marginTop: 8 }}>No raw data yet — the report will use the min / max entered per logger (quick summary). Logger CSV with one column per logger also works:
+          {!readOnly && <label className="btn sm" style={{ marginLeft: 6 }}>Upload min/max CSV<input type="file" accept=".csv" hidden onChange={async (e) => { const txt = await e.target.files[0].text(); set('loggers', csvToLoggers(txt)); }} /></label>}</div>}
       </>; break;
+    }
     case 'checklist': {
       const items = d.items?.length ? d.items : ['IQ: documents & drawings verified', 'IQ: hardware/software installed as per spec', 'OQ: alarms & interlocks tested', 'OQ: user access & audit trail tested', 'OQ: data backup & restore', 'PQ: performance as per URS'].map((text) => ({ text, ok: false }));
       body = <div>{items.map((it, i) => <div key={i} className="row"><input type="checkbox" disabled={readOnly} checked={!!it.ok} onChange={(e) => { const a = items.map((x) => ({ ...x })); a[i].ok = e.target.checked; set('items', a); }} /><input className="in sm" style={{ flex: 1 }} disabled={readOnly} value={it.text} onChange={(e) => { const a = items.map((x) => ({ ...x })); a[i].text = e.target.value; set('items', a); }} /></div>)}{!readOnly && <button className="btn sm" onClick={() => set('items', [...items, { text: '', ok: false }])}>+ Item</button>}</div>;
@@ -120,4 +181,23 @@ export function csvToLoggers(txt) {
   const cols = heads.map(() => []);
   lines.slice(1).forEach((l) => l.split(',').forEach((v, i) => { const x = Number(v); if (!isNaN(x) && v.trim() !== '') cols[i].push(x); }));
   return heads.map((h, i) => ({ id: h, min: Math.min(...cols[i]), max: Math.max(...cols[i]), avg: Math.round((cols[i].reduce((a, b) => a + b, 0) / (cols[i].length || 1)) * 10) / 10 })).filter((l) => isFinite(l.min) && !/time|date/i.test(l.id));
+}
+
+// Raw logger export → { channels, rows:[[time, v1…]], date }. Accepts "Date,Time,P1,P2…", "Date Time,P1…" or "Time,P1…".
+export function csvToCycle(txt) {
+  const lines = txt.trim().split(/\r?\n/).filter((l) => l.trim());
+  const sep = lines[0].includes(';') && !lines[0].includes(',') ? ';' : lines[0].includes('\t') ? '\t' : ',';
+  const heads = lines[0].split(sep).map((x) => x.trim().replace(/^"|"$/g, ''));
+  let ti = heads.findIndex((h) => /time/i.test(h)); const di = heads.findIndex((h) => /date/i.test(h) && !/time/i.test(h));
+  if (ti < 0) ti = di >= 0 ? di : 0;
+  const chIdx = heads.map((h, i) => i).filter((i) => i !== ti && i !== di && heads[i]);
+  let date;
+  const rows = lines.slice(1).map((l) => {
+    const c = l.split(sep).map((x) => x.trim().replace(/^"|"$/g, ''));
+    const raw = c[ti] || '';
+    const tm = (raw.match(/\d{1,2}:\d{2}(:\d{2})?/) || [raw])[0];
+    if (!date) { const dm = (di >= 0 ? c[di] : raw).match(/(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})/); if (dm) date = dm[1].length === 4 ? `${dm[1]}-${dm[2].padStart(2, '0')}-${dm[3].padStart(2, '0')}` : `${dm[3].length === 2 ? '20' + dm[3] : dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}`; }
+    return [tm, ...chIdx.map((i) => { const v = Number(String(c[i] ?? '').replace(',', '.')); return c[i] === undefined || c[i] === '' || isNaN(v) ? '' : v; })];
+  }).filter((r) => r[0]);
+  return { channels: chIdx.map((i) => heads[i]), rows, date };
 }

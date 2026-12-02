@@ -132,7 +132,7 @@ async function approveJob(job, req, { remark, checklist } = {}) {
     const testDate = r.at || job.checkIn?.at || issueDate;
     const validity = t.validityMonths || asset.frequencyMonths || 12;
     const nextDue = new Date(addMonths(testDate, validity).getTime() - 86400e3);
-    const isCal = t.calc === 'calibration';
+    const isCal = t.calc === 'calibration' || t.calc === 'mapping'; // IS####FY/ID — calibration & thermal validation formats
     const group = (asset.type === 'Room' && asset.ahu) ? asset.ahu : asset.tag;
     const gk = `${isCal ? 'cal' : 'rep'}|${group}`; // calibration → one CALIBRATION REPORT per instrument (IS####FY/ID)
     if (!reportNos[gk]) reportNos[gk] = await nextNumber(isCal ? 'calReport' : 'report', { date: issueDate, tag: String(group).replace(/\s+/g, '-') });

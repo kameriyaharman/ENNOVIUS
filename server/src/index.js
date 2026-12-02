@@ -97,6 +97,27 @@ mongoose.connect(MONGO, { dbName: process.env.MONGO_DB || 'ennovius' }).then(asy
     }
     if (legacy.length) console.log(`report numbers given to ${legacy.length} older certificates`);
   }
+  // additive: new report-format templates (calibration modes, pressure switch, equipment & autoclave mapping) for saved settings
+  {
+    const { Setting } = require('./models');
+    const defs = require('./services/defaults');
+    const st = await Setting.findOne({ key: 'templates' }).lean();
+    if (st && Array.isArray(st.value)) {
+      let changed = 0;
+      const list = st.value.map((t) => {
+        const d = defs.templates.find((x) => x.code === t.code);
+        if (!d) return t;
+        const lim = { ...(d.limits || {}), ...(t.limits || {}) };
+        const missing = Object.keys(d.limits || {}).some((k) => !(t.limits || {}).hasOwnProperty(k));
+        if (missing) { changed++; return { ...t, limits: lim }; }
+        return t;
+      });
+      for (const d of defs.templates) if (!list.some((t) => t.code === d.code)) { list.push(d); changed++; }
+      if (changed) { await Setting.updateOne({ key: 'templates' }, { $set: { value: list } }); console.log(`templates updated (${changed})`); }
+    }
+    const nb = await Setting.findOne({ key: 'numbering' }).lean();
+    if (nb && nb.value && !nb.value.calReport) await Setting.updateOne({ key: 'numbering' }, { $set: { 'value.calReport': defs.numbering.calReport } });
+  }
   // daily automations at 07:00 IST (01:30 UTC) + once on boot
   cron.schedule('30 1 * * *', () => dailyRun().then((r) => console.log('daily run', r)).catch(console.error));
   dailyRun().then((r) => console.log('boot run', r)).catch(console.error);

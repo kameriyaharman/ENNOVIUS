@@ -135,16 +135,68 @@ const calcs = {
     return { checks, pass: checks.length > 0 && checks.every((c) => c.pass) };
   },
 
-  // Temp & RH mapping: data: { range:{tMin,tMax,rhMin,rhMax}, loggers:[{id, min, max, avg, rhMin, rhMax}] }
+  // Temp & RH mapping / thermal validation (Val-Room Mapping, Val-Equipment, Val-Autoclave formats).
+  // Legacy summary: data: { range:{tMin,tMax,rhMin,rhMax}, loggers:[{id, min, max, avg, rhMin, rhMax}] }
+  // Raw data:       data: { format:'room'|'equipment'|'autoclave', range, interval (min), setPoint,
+  //                         loggers:[{pos, id, serial, certNo, ch, level}],
+  //                         cycles:[{ type, date, endDate, start, end, sterStart, sterEnd,
+  //                                   channels:['P1',…], rows:[[time, v1, v2…]], rhRows:[[time, rh1…]],
+  //                                   events:[{desc, date, time}], minutes, recoverMin }] }
   mapping(data, lim = {}) {
-    const rg = { tMin: lim.tMin ?? 2, tMax: lim.tMax ?? 8, ...(data.range || {}) };
-    const loggers = (data.loggers || []).map((l) => {
-      const ex = num(l.min) < num(rg.tMin) || num(l.max) > num(rg.tMax) ||
-        (rg.rhMax != null && num(l.rhMax) > num(rg.rhMax)) || (rg.rhMin != null && num(l.rhMin) < num(rg.rhMin));
-      return { ...l, excursion: !!ex };
+    const format = data.format || lim.format || 'room';
+    const rg = { tMin: lim.tMin ?? 2, tMax: lim.tMax ?? 8, rhMin: lim.rhMin, rhMax: lim.rhMax, ...(data.range || {}) };
+    const tMin = num(rg.tMin), tMax = num(rg.tMax), rhMin = num(rg.rhMin), rhMax = num(rg.rhMax);
+    if (!(data.cycles || []).some((c) => (c.rows || []).length || (c.events || []).length)) {
+      const loggers = (data.loggers || []).map((l) => {
+        const ex = num(l.min) < tMin || num(l.max) > tMax ||
+          (!isNaN(rhMax) && num(l.rhMax) > rhMax) || (!isNaN(rhMin) && num(l.rhMin) < rhMin);
+        return { ...l, excursion: !!ex };
+      });
+      const excursions = loggers.filter((l) => l.excursion).length;
+      return { format, loggers, range: rg, excursions, overallMin: Math.min(...loggers.map((l) => num(l.min))), overallMax: Math.max(...loggers.map((l) => num(l.max))), pass: loggers.length > 0 && excursions === 0 };
+    }
+    const sec = (t) => { const m = String(t || '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : NaN; };
+    const zRef = num(lim.tRef ?? data.tRef ?? 121), z = num(lim.z ?? data.z ?? 10);
+    const dt = num(data.interval) || 1; // minutes between readings
+    const statsOf = (rows, chs) => chs.map((ch, i) => {
+      const v = rows.map((row) => num(row[i + 1])).filter((x) => !isNaN(x));
+      if (!v.length) return { ch, min: null, max: null, avg: null, diff: null };
+      const mn = Math.min(...v), mx = Math.max(...v);
+      return { ch, min: r(mn, 1), max: r(mx, 1), avg: r(v.reduce((a, b) => a + b, 0) / v.length, 1), diff: r(mx - mn, 1) };
     });
-    const excursions = loggers.filter((l) => l.excursion).length;
-    return { loggers, range: rg, excursions, overallMin: Math.min(...loggers.map((l) => num(l.min))), overallMax: Math.max(...loggers.map((l) => num(l.max))), pass: loggers.length > 0 && excursions === 0 };
+    const pick = (arr, k, f) => arr.filter((x) => x[k] !== null).reduce((a, b) => (!a || f(b[k], a[k]) ? b : a), null);
+    const cycles = (data.cycles || []).map((cy) => {
+      if ((cy.events || []).length && !(cy.rows || []).length) {
+        return { type: cy.type, event: true, events: cy.events, minutes: cy.minutes, recoverMin: cy.recoverMin, pass: cy.ok !== false };
+      }
+      const chs = cy.channels || [];
+      let rows = cy.rows || [];
+      const hold = format === 'autoclave' && cy.sterStart && cy.sterEnd;
+      if (hold) { const a = sec(cy.sterStart), b = sec(cy.sterEnd); rows = rows.filter((row) => { const t = sec(row[0]); return t >= a && t <= b; }); }
+      const stats = statsOf(rows, chs);
+      const rhStats = (cy.rhRows || []).length ? statsOf(cy.rhRows, cy.rhChannels || chs) : [];
+      const vals = stats.filter((x) => x.min !== null);
+      const overallMin = vals.length ? Math.min(...vals.map((x) => x.min)) : null, overallMax = vals.length ? Math.max(...vals.map((x) => x.max)) : null;
+      const f0 = format === 'autoclave' ? chs.map((ch, i) => ({ ch, f0: r(rows.reduce((acc, row) => { const t = num(row[i + 1]); return isNaN(t) ? acc : acc + dt * 10 ** ((t - zRef) / z); }, 0), 2) })) : [];
+      const exT = vals.filter((x) => (!isNaN(tMin) && x.min < tMin) || (!isNaN(tMax) && x.max > tMax)).map((x) => x.ch);
+      const exRH = rhStats.filter((x) => x.min !== null && ((!isNaN(rhMin) && x.min < rhMin) || (!isNaN(rhMax) && x.max > rhMax))).map((x) => x.ch);
+      const f0Min = num(lim.f0Min ?? data.f0Min);
+      const f0Fail = !isNaN(f0Min) && f0.some((x) => x.f0 < f0Min);
+      return {
+        type: cy.type, readings: rows.length, stats, rhStats, overallMin, overallMax,
+        hot: pick(stats, 'avg', (a, b) => a > b), cold: pick(stats, 'avg', (a, b) => a < b),
+        minAt: pick(stats, 'min', (a, b) => a < b), maxAt: pick(stats, 'max', (a, b) => a > b),
+        rhMinAt: pick(rhStats, 'min', (a, b) => a < b), rhMaxAt: pick(rhStats, 'max', (a, b) => a > b),
+        avgMin: vals.length ? r(vals.reduce((a, x) => a + x.min, 0) / vals.length, 1) : null, avgMax: vals.length ? r(vals.reduce((a, x) => a + x.max, 0) / vals.length, 1) : null,
+        f0, minF0: f0.length ? Math.min(...f0.map((x) => x.f0)) : null,
+        excursions: exT.length + exRH.length, excursionAt: [...exT, ...exRH], pass: vals.length > 0 && !exT.length && !exRH.length && !f0Fail,
+      };
+    });
+    const excursions = cycles.reduce((a, c) => a + (c.excursions || 0), 0);
+    const first = cycles.find((c) => !c.event) || {};
+    return { format, range: rg, cycles, excursions, overallMin: first.overallMin, overallMax: first.overallMax,
+      loggers: (first.stats || []).map((x) => ({ id: x.ch, pos: x.ch, min: x.min, max: x.max, avg: x.avg, excursion: (first.excursionAt || []).includes(x.ch) })),
+      pass: cycles.length > 0 && cycles.every((c) => c.pass) };
   },
 
   // CSV / PLC checklist: data: { items:[{text, ok}] }

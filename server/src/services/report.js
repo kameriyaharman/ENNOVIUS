@@ -38,6 +38,7 @@ async function reportPdf(out, { reportNo, certs, assets, client, site, job, appr
   doc.pipe(out);
 
   const kind = kindOf(assets);
+  if (certs.length && certs.every((c) => c.reading?.calc === 'mapping') && certs.some((c) => (c.reading?.data?.cycles || []).length)) return validationPages(doc, { reportNo, certs, assets, client, site, testedBy, approvedBy, baseUrl, company });
   if (certs.length && certs.every((c) => c.reading?.calc === 'calibration')) return calibrationPages(doc, { reportNo, certs, assets, client, site, testedBy, approvedBy, baseUrl, company });
   const siteObj = (client?.sites || []).find((s) => s.name === site);
   const customer = [client?.billingName || client?.name, siteObj?.address || site].filter(Boolean).join(', ');
@@ -469,6 +470,351 @@ async function calibrationPages(doc, { reportNo, certs, assets, client, site, te
       const qr = await QRCode.toBuffer(`${baseUrl}/verify/${c.verifyCode}`, { margin: 0, width: 100 });
       doc.image(qr, CR - 34, 30, { width: 32 }); doc.font('R').fontSize(5).text('Scan to verify', CR - 40, 64, { width: 44, align: 'center' });
     }
+  }
+  doc.end();
+}
+
+// ===================== VALIDATION REPORT (Val-Equipment / Val-Autoclave / Val-Room Mapping formats) =====================
+// Landscape A4. Cover → Index → Mapping details & data loggers → sensor diagram → per cycle: details + Temp v/s Time graph
+// (+ RH graph for rooms) → autoclave: min/max during hold, F0 table, F0 graph + summary → summary report & conclusion → annexure.
+const COLORS = ['#3b5bdb', '#c2255c', '#2b8a3e', '#e8590c', '#6741d9', '#0c8599', '#a61e4d', '#5c940d', '#1864ab', '#d9480f', '#495057', '#862e9c'];
+async function validationPages(doc, { reportNo, certs, assets, client, site, testedBy, approvedBy, baseUrl, company }) {
+  const PW = 842, PH = 595, VL = 34, VR = 808, VW = VR - VL, TOP = 92, VB = PH - 34;
+  const c0 = certs[0];
+  const a = assets.find((x) => String(x._id) === String(c0.asset)) || assets[0] || {};
+  const data = c0.reading?.data || {};
+  const res = c0.reading?.result || {};
+  const format = res.format || data.format || 'room';
+  const isRoom = format === 'room', isAC = format === 'autoclave';
+  const clientName = client?.name || 'Client';
+  const co = company.name;
+  const rg = res.range || data.range || {};
+  const unitT = '°C';
+  const acc = isRoom ? `${data.setPoint ? `${data.setPoint}${unitT} ± ${data.tolerance ?? ''}${unitT}` : `${rg.tMin}${unitT} to ${rg.tMax}${unitT}`}` : data.setPoint && data.tolerance ? `± ${data.tolerance}${unitT}` : `${rg.tMin} ${unitT} to ${rg.tMax} ${unitT}`;
+  const accRH = rg.rhMax != null && rg.rhMax !== '' ? `NMT ${rg.rhMax} %RH` : rg.rhMin != null && rg.rhMin !== '' ? `NLT ${rg.rhMin} %RH` : '—';
+  const freq = data.interval ? (Number(data.interval) < 1 ? `${Math.round(Number(data.interval) * 60)} Seconds` : `${String(data.interval).padStart(2, '0')} minutes`) : '—';
+  const nCh = String((data.loggers || []).length || (res.cycles?.[0]?.stats || []).length || '').padStart(2, '0');
+  const loggers = (data.loggers || []).length ? data.loggers : (res.cycles?.find((x) => !x.event)?.stats || []).map((x) => ({ pos: x.ch, ch: x.ch }));
+  const cycles = (data.cycles || []).map((cy, i) => ({ ...cy, res: (res.cycles || [])[i] || {} }));
+  const cycleTypes = cycles.map((c) => c.type).filter(Boolean).join(', ');
+  const sections = [];
+  let y = 0;
+  const pageNo = () => doc.bufferedPageRange().count;
+  const watermark = () => { doc.save().rotate(-35, { origin: [PW / 2, PH / 2] }).font('B').fontSize(110).fillColor('#000000').fillOpacity(0.045).text('ENNOVIUS', 0, PH / 2 - 60, { width: PW, align: 'center' }).restore(); doc.fillOpacity(1).fillColor(DARK); };
+  const newPage = (title) => {
+    doc.addPage({ size: 'A4', layout: 'landscape', margin: 0 });
+    doc.rect(22, 22, PW - 44, PH - 44).lineWidth(1.2).strokeColor(DARK).stroke();
+    watermark();
+    // header box
+    const hy = 46;
+    doc.lineWidth(0.6);
+    doc.rect(VL, hy, VW * 0.55, 14).stroke(); doc.rect(VL + VW * 0.55, hy, VW * 0.45, 14).stroke(); doc.rect(VL, hy + 14, VW, 14).stroke();
+    doc.fillColor(DARK).font('B').fontSize(8).text('Customer Name', VL + 4, hy + 3.5, { continued: true }).text(`      :   ${clientName}`);
+    doc.text('Validated By', VL + VW * 0.55 + 4, hy + 3.5, { continued: true }).text(`      :   ${co}`);
+    doc.text('Report No.', VL + 4, hy + 17.5, { continued: true }).text(`             :   ${reportNo}`);
+    y = TOP - 14;
+    if (title) sections.push({ title, page: pageNo() });
+  };
+  const addSection = (title) => sections.push({ title, page: pageNo() });
+  const ensure = (h, title) => { if (y + h > VB) { newPage(); if (title) { heading(title); } } };
+  const heading = (t, opts = {}) => { doc.font('B').fontSize(opts.size || 9.5).fillColor(opts.color || DARK).text(t, VL, y, { width: VW, align: opts.align || 'left', underline: !!opts.underline }); doc.fillColor(DARK); y += (opts.size || 9.5) + 6; };
+  // kv grid: columns of [label, value]; colsW fractions
+  const kvGrid = (cols, { lw = 0.42 } = {}) => {
+    const n = Math.max(...cols.map((c) => c.length));
+    const cw = VW / cols.length;
+    for (let i = 0; i < n; i++) {
+      cols.forEach((col, ci) => {
+        const p = col[i]; const x = VL + ci * cw;
+        doc.rect(x, y, cw * lw, 13).lineWidth(0.5).stroke(); doc.rect(x + cw * lw, y, cw * (1 - lw), 13).stroke();
+        if (!p) return;
+        doc.font('B').fontSize(7.5).text(p[0], x + 3, y + 3, { width: cw * lw - 6, lineBreak: false, ellipsis: true });
+        doc.font('R').fontSize(7.5).text(`:  ${p[1] ?? '—'}`, x + cw * lw + 3, y + 3, { width: cw * (1 - lw) - 6, lineBreak: false, ellipsis: true });
+      });
+      y += 13;
+    }
+  };
+  const fullRow = (k, v) => { doc.rect(VL, y, VW * 0.42 / 3, 13).lineWidth(0.5).stroke(); doc.rect(VL + VW * 0.14, y, VW * 0.86, 13).stroke(); doc.font('B').fontSize(7.5).text(k, VL + 3, y + 3); doc.font('R').text(`:  ${v ?? '—'}`, VL + VW * 0.14 + 3, y + 3, { width: VW * 0.86 - 6, lineBreak: false, ellipsis: true }); y += 13; };
+  // grid table
+  const grid = (cols, rows, { x0 = VL, headH = 16, rowH = 12, size = 7.2, title } = {}) => {
+    const tw = cols.reduce((s, c) => s + c.w, 0);
+    const head = () => { let x = x0; cols.forEach((c) => { doc.rect(x, y, c.w, headH).fillAndStroke(GREY, DARK); doc.fillColor(DARK).font('B').fontSize(size).text(c.h, x + 2, y + headH / 2 - doc.heightOfString(c.h, { width: c.w - 4 }) / 2, { width: c.w - 4, align: 'center' }); x += c.w; }); y += headH; };
+    ensure(headH + rowH * Math.min(rows.length, 3), title); head();
+    rows.forEach((r) => {
+      const h = Math.max(rowH, ...cols.map((c, i) => doc.font('R').fontSize(size).heightOfString(String(r[i] ?? ''), { width: c.w - 4 }) + 4));
+      if (y + h > VB) { newPage(); if (title) heading(title); head(); }
+      let x = x0;
+      cols.forEach((c, i) => { doc.rect(x, y, c.w, h).lineWidth(0.5).stroke(); doc.font(c.bold ? 'B' : 'R').fontSize(size).fillColor(DARK).text(String(r[i] ?? ''), x + 2, y + (h - doc.heightOfString(String(r[i] ?? ''), { width: c.w - 4 })) / 2, { width: c.w - 4, align: c.align || 'center' }); x += c.w; });
+      y += h;
+    });
+    return tw;
+  };
+  // multi-series line chart
+  const lineChart = (title, times, series, { h = 300, yLabel = 'Temperature °C', band } = {}) => {
+    ensure(h + 14);
+    doc.font('B').fontSize(9).fillColor('#1c7ed6').text(`Graphical Representation: [${title}]`, VL, y, { width: VW, align: 'center' }); doc.fillColor(DARK); y += 14;
+    const bx = VL + 60, by = y + 10, bw = VW - 100, bh = h - 70;
+    doc.rect(VL + 10, y, VW - 20, h - 10).lineWidth(0.6).stroke();
+    const all = series.flatMap((s) => s.vals).map(Number).filter((v) => !isNaN(v));
+    if (band) all.push(...band.filter((v) => v !== null && !isNaN(v)));
+    let mn = all.length ? Math.min(...all) : 0, mx = all.length ? Math.max(...all) : 1;
+    const pad = (mx - mn) * 0.1 || 1; mn -= pad; mx += pad;
+    const step = (mx - mn) / 6;
+    for (let i = 0; i <= 6; i++) { const v = mn + step * i, gy = by + bh - (bh * i) / 6; doc.moveTo(bx, gy).lineTo(bx + bw, gy).lineWidth(0.2).strokeColor('#cccccc').stroke(); doc.fillColor(MID).font('R').fontSize(6.5).text(v.toFixed(1), bx - 34, gy - 3, { width: 30, align: 'right' }); }
+    doc.strokeColor(DARK).lineWidth(0.6).moveTo(bx, by).lineTo(bx, by + bh).lineTo(bx + bw, by + bh).stroke();
+    const n = times.length, X = (i) => bx + (n <= 1 ? 0 : (bw * i) / (n - 1)), Y = (v) => by + bh - ((v - mn) / (mx - mn)) * bh;
+    if (band) band.forEach((b) => { if (b === null || b === undefined || isNaN(b)) return; doc.moveTo(bx, Y(b)).lineTo(bx + bw, Y(b)).dash(3, { space: 2 }).lineWidth(0.7).strokeColor('#e03131').stroke().undash(); });
+    const ticks = Math.min(7, n);
+    for (let k = 0; k < ticks; k++) { const i = Math.round(((n - 1) * k) / Math.max(ticks - 1, 1)); doc.fillColor(MID).font('R').fontSize(6.5).text(String(times[i] ?? ''), X(i) - 30, by + bh + 4, { width: 60, align: 'center' }); }
+    series.forEach((s, si) => {
+      const col = COLORS[si % COLORS.length]; let started = false;
+      s.vals.forEach((v, i) => { const nv = Number(v); if (v === '' || v === null || isNaN(nv)) { started = false; return; } if (!started) { doc.moveTo(X(i), Y(nv)); started = true; } else doc.lineTo(X(i), Y(nv)); });
+      doc.lineWidth(0.9).strokeColor(col).stroke();
+    });
+    doc.strokeColor(DARK);
+    doc.font('B').fontSize(7).fillColor(DARK).text('Time (HH:MM:SS)', bx, by + bh + 14, { width: bw, align: 'center' });
+    doc.save().rotate(-90, { origin: [VL + 22, by + bh / 2] }).font('B').fontSize(7).text(yLabel, VL - 30, by + bh / 2 - 3, { width: 104, align: 'center' }).restore();
+    // legend
+    let lx = bx + bw / 2 - (series.length * 52) / 2; const ly = by + bh + 28;
+    series.forEach((s, si) => { doc.moveTo(lx, ly + 3).lineTo(lx + 16, ly + 3).lineWidth(1.4).strokeColor(COLORS[si % COLORS.length]).stroke(); doc.fillColor(DARK).font('R').fontSize(6.5).text(s.name, lx + 19, ly, { width: 32 }); lx += 52; });
+    doc.strokeColor(DARK).lineWidth(0.6);
+    y += h + 4;
+  };
+  const barChart = (title, labels, values) => {
+    const h = 190; ensure(h + 20);
+    doc.font('B').fontSize(9).fillColor('#1c7ed6').text(`Graphical Representation: ${title}`, VL, y, { width: VW, align: 'center' }); doc.fillColor(DARK); y += 14;
+    const bx = VL + 80, by = y + 12, bw = VW - 160, bh = h - 50;
+    doc.rect(VL + 60, y, VW - 120, h - 10).lineWidth(0.6).stroke();
+    const max = Math.max(...values.map(Number).filter((v) => !isNaN(v)), 1) * 1.15;
+    for (let i = 0; i <= 5; i++) { const gy = by + bh - (bh * i) / 5; doc.moveTo(bx, gy).lineTo(bx + bw, gy).lineWidth(0.2).strokeColor('#cccccc').stroke(); doc.fillColor(MID).font('R').fontSize(6.5).text(((max * i) / 5).toFixed(1), bx - 30, gy - 3, { width: 26, align: 'right' }); }
+    doc.strokeColor(DARK).lineWidth(0.6).moveTo(bx, by).lineTo(bx, by + bh).lineTo(bx + bw, by + bh).stroke();
+    const slot = bw / Math.max(values.length, 1), barW = Math.min(46, slot * 0.55);
+    values.forEach((v, i) => { const hv = ((Number(v) || 0) / max) * bh, x = bx + slot * i + (slot - barW) / 2; doc.rect(x, by + bh - hv, barW, hv).fill(COLORS[i % COLORS.length]); doc.fillColor(DARK).font('B').fontSize(7).text(String(v), x - 10, by + bh - hv - 10, { width: barW + 20, align: 'center' }); doc.font('R').text(labels[i], bx + slot * i, by + bh + 4, { width: slot, align: 'center' }); });
+    y += h + 4;
+  };
+  // sensor-position diagram (schematic)
+  const diagram = (title, mark = {}) => {
+    newPage(title); heading(`${title}:`, { color: '#1c7ed6' });
+    const bx = VL + 120, by = y + 10, bw = VW - 300, bh = VB - y - 30;
+    if (isRoom) {
+      doc.rect(bx, by, bw, bh).lineWidth(1.4).stroke();
+      doc.rect(bx + bw - 60, by - 4, 50, 8).fill('#999999'); doc.fillColor(DARK).font('B').fontSize(7).text('Door', bx + bw - 60, by + 8, { width: 50, align: 'center' });
+      doc.rect(bx + 30, by + 20, 60, 14).lineWidth(0.6).stroke(); doc.font('R').fontSize(6.5).text('AHU Supply', bx + 30, by + 24, { width: 60, align: 'center' });
+      doc.rect(bx + 30, by + bh - 34, 60, 14).stroke(); doc.text('AHU Return', bx + 30, by + bh - 30, { width: 60, align: 'center' });
+    } else {
+      doc.roundedRect(bx + 60, by, bw - 120, bh, 14).lineWidth(1.4).stroke();
+      ['Top', 'Middle', 'Bottom'].forEach((lv, i) => { const ly = by + (bh * (i + 1)) / 3; if (i < 2) doc.moveTo(bx + 60, ly).lineTo(bx + bw - 60, ly).dash(3, { space: 3 }).lineWidth(0.4).stroke().undash(); doc.font('B').fontSize(8).text(lv, bx + bw - 40, by + (bh * i) / 3 + bh / 6 - 4); });
+      if (isAC) { doc.rect(VL + 10, by, 92, 16).lineWidth(0.6).stroke(); doc.font('R').fontSize(7).text('Reference Sensor', VL + 14, by + 5); }
+    }
+    const lv = (l, i) => { const t = String(l.level || '').toLowerCase(); if (t.startsWith('t')) return 0; if (t.startsWith('m')) return 1; if (t.startsWith('b')) return 2; return Math.min(2, Math.floor((i * 3) / Math.max(loggers.length, 1))); };
+    const byLevel = [[], [], []]; loggers.forEach((l, i) => byLevel[isRoom ? Math.min(2, Math.floor((i * 3) / Math.max(loggers.length, 1))) : lv(l, i)].push(l));
+    byLevel.forEach((arr, li) => arr.forEach((l, k) => {
+      const cx = bx + (isRoom ? 0 : 60) + ((bw - (isRoom ? 0 : 120)) * (k + 1)) / (arr.length + 1), cy = by + (bh * li) / 3 + bh / 6;
+      const name = l.pos || l.ch || l.id;
+      const hl = mark[name];
+      doc.circle(cx, cy, 11).lineWidth(0.8).fillAndStroke(hl === 'min' ? '#74c0fc' : hl === 'max' ? '#ff8787' : '#b2f2bb', DARK);
+      doc.fillColor(DARK).font('B').fontSize(7).text(name, cx - 14, cy - 3.5, { width: 28, align: 'center' });
+    }));
+    if (Object.keys(mark).length) {
+      const lx = VR - 110;
+      doc.circle(lx, by + 20, 7).fillAndStroke('#74c0fc', DARK); doc.fillColor(DARK).font('R').fontSize(7).text('Minimum Temperature', lx + 12, by + 16);
+      doc.circle(lx, by + 42, 7).fillAndStroke('#ff8787', DARK); doc.fillColor(DARK).text('Maximum Temperature', lx + 12, by + 38);
+    }
+    y = VB;
+  };
+  const cycleDetails = (cy) => {
+    heading('Equipment & Mapping Details:'.replace('Equipment', isRoom ? 'Room' : 'Equipment'));
+    if (isAC) kvGrid([[['Equipment', a.name], ['Frequency of Reading', freq], ['Acceptance Criteria', acc]], [['Mapping Date', cy.date ? d8(cy.date) : d8(c0.testDate)], ['Sterilization Period', data.sterMinutes ? `${data.sterMinutes} minutes` : '—']], [['Cycle Start Time', cy.start || '—'], ['Sterilization Start', cy.sterStart || '—'], ['Sterilization End', cy.sterEnd || '—'], ['Cycle End Time', cy.end || '—']]]);
+    else if (isRoom) kvGrid([[['Room Name', a.name], ['Room ID', a.tag || '---'], ['Mapping Duration', data.hours ? `${data.hours} Hours` : '—'], ['Frequency of Reading', freq]], [['Acceptance (Temp.)', acc], ['Acceptance (RH)', accRH], ['No. of Channels', nCh]], [['Mapping Start Date', cy.date ? d8(cy.date) : d8(c0.testDate)], ['Mapping End Date', cy.endDate ? d8(cy.endDate) : '—'], ['Start Time', cy.start || '—'], ['End Time', cy.end || '—']]]);
+    else kvGrid([[['Equipment Name', a.name], ['Equipment ID', a.tag], ['Frequency of Reading', freq]], [['Set Point', data.setPoint ? `${data.setPoint}${unitT}` : '—'], ['Acceptance Criteria', acc], ['Mapping Duration', data.hours ? `${data.hours} Hours` : '—']], [['Mapping Start Date', cy.date ? d8(cy.date) : d8(c0.testDate)], ['Mapping End Date', cy.endDate ? d8(cy.endDate) : '—'], ['Start Time', cy.start || '—'], ['End Time', cy.end || '—']]]);
+    if (!isRoom) fullRow('Cycle Type', cy.type);
+    y += 6;
+  };
+
+  // ---------- 1. cover ----------
+  doc.addPage({ size: 'A4', layout: 'landscape', margin: 0 });
+  doc.rect(22, 22, PW - 44, PH - 44).lineWidth(1.2).strokeColor(DARK).stroke();
+  doc.font('B').fontSize(15).fillColor(DARK).text(`Customer Name: ${clientName}`, 120, 150);
+  doc.fontSize(14).text(isRoom ? `Temperature & Relative Humidity Mapping of ${a.name}` : `Performance Qualification of ${a.name}`, 120, 215, { width: 600 });
+  doc.text(`${isRoom ? 'Room' : 'Equipment'} ID: ${a.tag || '---'}`, 120, 265);
+  doc.text(`Report No.: ${reportNo}`, 120, 315);
+  doc.fontSize(10).text(`Validated by ${co}`, 120, 365);
+  if (c0.verifyCode && baseUrl) { const qr = await QRCode.toBuffer(`${baseUrl}/verify/${c0.verifyCode}`, { margin: 0, width: 140 }); doc.image(qr, PW - 150, 60, { width: 70 }); doc.font('R').fontSize(6.5).text('Scan to verify', PW - 158, 134, { width: 86, align: 'center' }); }
+  // ---------- 2. index (filled at the end) ----------
+  newPage('Index');
+  const indexPage = pageNo() - 1;
+  // ---------- 3. details ----------
+  newPage(`${isRoom ? 'Room' : 'Equipment'} & Mapping Details And Details of Data Logger${isAC ? ' & Sensors' : ''} Used`);
+  heading(`${isRoom ? 'Room' : 'Equipment'} & Mapping Details:`);
+  const first = cycles[0] || {};
+  if (isRoom) kvGrid([[['Room Name', a.name], ['Room ID', a.tag || '---'], ['Department', a.department || '—'], ['Mapping Duration', data.hours ? `${data.hours} Hours` : '—']], [['Acceptance (Temp.)', acc], ['Acceptance (RH)', accRH], ['Frequency of Reading', freq], ['AHU No.', a.ahu || '—']], [['Mapping Start Date', d8(first.date || c0.testDate)], ['Next Due Date', d8(c0.nextDue)], ['No. of Channels', nCh]]]);
+  else {
+    kvGrid([[['Equipment', a.name], ['Equipment ID', a.tag], ['Serial No.', a.serial || 'NA'], ['Make', a.make || 'NA']], [['Set Point', data.setPoint ? `${data.setPoint} ${unitT}` : '—'], ['Acceptance Criteria', acc], ['Location', a.area || '---'], ['Frequency of Reading', freq]], [['Mapping Start Date', d8(first.date || c0.testDate)], ['Next Due Date', d8(c0.nextDue)], [isAC ? 'Sterilization Period' : 'Mapping Duration', isAC ? (data.sterMinutes ? `${data.sterMinutes} minutes` : '—') : data.hours ? `${data.hours} Hours` : '—'], ['No. of Channels', nCh]]]);
+    fullRow('Cycle Type', cycleTypes || '—');
+  }
+  y += 10;
+  heading('Details of Data Logger Used:');
+  const inst = c0.instruments || [];
+  const findInst = (l) => inst.find((i) => i.code === l.id || i.serial === l.id || i.serial === l.serial);
+  const dlRows = (loggers.length ? loggers : inst.map((i) => ({ id: i.code }))).map((l) => { const i = findInst(l) || {}; return [`${i.name || 'Data Logger'}${i.make ? `, ${i.make}` : ''}`, l.pos || '', l.id || i.code || '', l.certNo || i.calCertNo || '', i.range || l.range || '', i.accuracy || l.accuracy || '', d8(i.calDate), d8(i.validTill)]; });
+  grid([{ h: 'Name & Make', w: 150 }, { h: 'Position', w: 60 }, { h: 'ID. No.', w: 90 }, { h: 'Certificate No.', w: 120 }, { h: 'Range', w: 110 }, { h: 'Accuracy', w: 90 }, { h: 'Calibration Date', w: 77 }, { h: 'Next Due Date', w: VW - 697 }], dlRows.length ? dlRows : [['—']], { title: 'Details of Data Logger Used (contd.):' });
+  if ((data.masters || []).length) {
+    y += 10; ensure(60);
+    heading(`Above Data Logger${isAC ? ' and Sensors' : ''} was calibrated by using:`);
+    grid([{ h: 'Instrument', w: 200 }, { h: 'Make / Model', w: 150 }, { h: 'ID / Serial No.', w: 150 }, { h: 'Certificate No.', w: 150 }, { h: 'Validity / Next Due Date', w: VW - 650 }], data.masters.map((m) => [m.name, m.makeModel || '—', m.serial || m.id || '—', m.certNo || '—', m.due ? (/\d{4}-\d\d-\d\d/.test(m.due) ? d8(m.due) : m.due) : '—']));
+  }
+  // ---------- 4. sensor diagram ----------
+  const tempCycles = cycles.filter((c) => (c.rows || []).length);
+  if (!isAC) diagram(`Diagram Indicating ${isRoom ? 'Sensors Locations' : 'Data Logger Positions'}`);
+  // ---------- 5. cycles ----------
+  for (const cy of cycles) {
+    const cr = cy.res || {};
+    if (cr.event || (!(cy.rows || []).length && (cy.events || []).length)) {
+      newPage(`${isRoom ? 'Room' : 'Equipment'} & Mapping Details – ${cy.type}`);
+      cycleDetails(cy);
+      heading('Recovery Test', { align: 'center' });
+      grid([{ h: 'Description', w: 220 }, { h: 'Mapping Date', w: 200 }, { h: 'Time', w: 200 }], (cy.events || []).map((e) => [e.desc, e.date ? d8(e.date) : '', e.time || '']), { x0: VL + (VW - 620) / 2 });
+      y += 10;
+      const power = /power/i.test(cy.type || '');
+      const txt = cy.conclusion || (power
+        ? `Based on Power Failure Cycle When Conducted for ${cy.minutes ?? '—'} minutes it was observed that ${a.name} will maintain its acceptance Criteria for ${cy.recoverMin ?? '—'} minutes after power failure.`
+        : `Based on Door opening Cycle When Conducted for ${cy.minutes ?? '—'} minutes it was observed that ${a.name} will regain its Acceptance criteria within ${cy.recoverMin ?? '—'} minutes after door close.`);
+      doc.font('B').fontSize(8.5).text('Conclusion: ', VL, y, { continued: true }).font('R').text(txt, { width: VW }); y += 30;
+      continue;
+    }
+    if (isAC) diagram(`Diagram Indicating Sensors Positions: ${cy.type}`);
+    newPage(`${isRoom ? 'Room' : 'Equipment'} & Mapping Details – ${cy.type}`);
+    cycleDetails(cy);
+    doc.font('R').fontSize(7.5).text(`Note: - ${isAC ? 'All the calculations of F0 Value, Summary Report and graphs of Temperature v/s Time, F0 Value are based on attached raw data.' : `The graph of Temperature v/s Time & Summary Report are based on attached raw data.`}`, VL, y); y += 14;
+    addSection('Graphical Representation of Temperature v/s Time');
+    const chs = cy.channels || [];
+    const times = (cy.rows || []).map((r) => r[0]);
+    const band = [Number(rg.tMin), Number(rg.tMax)];
+    lineChart('Temperature (°C) v/s Time', times, chs.map((ch, i) => ({ name: ch, vals: (cy.rows || []).map((r) => r[i + 1]) })), { h: VB - y - 16, band });
+    if ((cy.rhRows || []).length) {
+      newPage('Graphical Representation of Relative Humidity v/s Time');
+      doc.font('R').fontSize(7.5).text('Note: - The graph of Relative Humidity v/s Time & Summary Report are based on attached raw data.', VL, y); y += 14;
+      const rchs = cy.rhChannels || chs;
+      lineChart('Relative Humidity v/s Time', cy.rhRows.map((r) => r[0]), rchs.map((ch, i) => ({ name: ch, vals: cy.rhRows.map((r) => r[i + 1]) })), { h: VB - y - 16, yLabel: 'Relative Humidity %RH', band: [Number(rg.rhMin), Number(rg.rhMax)] });
+    }
+    if (isAC) {
+      const sec = (t) => { const m = String(t || '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : NaN; };
+      const hold = (cy.rows || []).filter((r) => !cy.sterStart || !cy.sterEnd || (sec(r[0]) >= sec(cy.sterStart) && sec(r[0]) <= sec(cy.sterEnd)));
+      const mm = hold.map((r) => { const v = r.slice(1).map(Number).filter((x) => !isNaN(x)); const mn = Math.min(...v), mx = Math.max(...v); return [r[0], mn.toFixed(1), mx.toFixed(1), (mx - mn).toFixed(1)]; });
+      // min / max table, two halves side by side
+      newPage('Minimum & Maximum Temperatures of all Positions');
+      const T1 = 'Minimum & Maximum Temperature of All Position During Sterilization Hold';
+      heading(T1, { align: 'center' });
+      const per = Math.floor((VB - y - 16) / 12);
+      for (let off = 0; off < mm.length; off += per * 2) {
+        if (off) { newPage(); heading(T1, { align: 'center' }); }
+        const y0 = y; const cols = [{ h: 'Time', w: 90 }, { h: 'Min. Temp.', w: 90 }, { h: 'Max. Temp.', w: 90 }, { h: 'Max. - Min. Temp.', w: VW / 2 - 270 }];
+        grid(cols, mm.slice(off, off + per)); const y1 = y; y = y0;
+        if (mm.length > off + per) grid(cols, mm.slice(off + per, off + per * 2), { x0: VL + VW / 2 });
+        y = Math.max(y, y1);
+      }
+      // F0 table
+      newPage('F0 calculation of all Positions');
+      const T2 = 'F0 Calculations of All Position During Sterilization Hold';
+      heading(T2, { align: 'center' });
+      const dt = Number(data.interval) || 1, zRef = Number(data.tRef || 121), z = Number(data.z || 10);
+      const cw = (VW - 90) / Math.max(chs.length, 1);
+      const f0rows = hold.map((r) => [r[0], ...chs.map((_, i) => { const t = Number(r[i + 1]); return isNaN(t) ? '' : (dt * 10 ** ((t - zRef) / z)).toFixed(2); })]);
+      f0rows.push(['F0 Value', ...(cr.f0 || []).map((x) => x.f0.toFixed(2))]);
+      const cols = [{ h: 'Time', w: 90, bold: true }, ...chs.map((ch) => ({ h: ch, w: cw }))];
+      grid(cols, f0rows, { rowH: 11, size: 6.8, title: T2 });
+      ensure(46);
+      y += 4; doc.font('B').fontSize(8).fillColor('#1c7ed6').text(`F0 = Σ Δt × 10^[(T − ${zRef})/Z]`, VL, y); y += 11;
+      doc.font('R').fontSize(7).text('Δt = The time interval between two successive temperature measurement.', VL, y); y += 9;
+      doc.text('T = The observed temperature at that particular time', VL, y); y += 9;
+      doc.text(`Z = ${z}°C.`, VL, y); doc.fillColor(DARK); y += 12;
+      // F0 graph + summary
+      newPage('Graphical representation of F0 calculation & Summary Report');
+      barChart('F0 Value', (cr.f0 || []).map((x) => x.ch), (cr.f0 || []).map((x) => x.f0));
+      y += 4;
+      doc.rect(VL, y, VW, 14).fillAndStroke(GREY, DARK); doc.fillColor(DARK).font('B').fontSize(9).text(`SUMMARY REPORT: ${cy.type}`, VL, y + 3.5, { width: VW, align: 'center' }); y += 18;
+      doc.font('B').fontSize(8).text('Average Hot and Cold Spot During The Sterilization Period:', VL, y, { width: VW, align: 'center' }); y += 12;
+      doc.font('R').fontSize(8).text(`Maximum Temperature: ${cr.hot?.avg ?? '—'}°C at Positions ${cr.hot?.ch ?? '—'}`, VL, y); doc.text(`Minimum Temperature: ${cr.cold?.avg ?? '—'}°C at Positions ${cr.cold?.ch ?? '—'}`, VL + VW / 2, y); y += 13;
+      doc.font('B').text('Average, Minimum, Maximum & Difference During Sterilization Period:', VL, y, { width: VW, align: 'center' }); y += 12;
+      const st = cr.stats || [];
+      const scw = (VW - 100) / Math.max(st.length, 1);
+      grid([{ h: 'Positions', w: 100, bold: true }, ...st.map((s) => ({ h: s.ch, w: scw }))], [['Average', ...st.map((s) => s.avg)], ['Minimum', ...st.map((s) => s.min)], ['Maximum', ...st.map((s) => s.max)], ['Difference', ...st.map((s) => s.diff)]], { headH: 13, rowH: 12 });
+      y += 4; doc.font('B').fontSize(8).text('F0 Values at all Positions During Sterilization Period:', VL, y, { width: VW, align: 'center' }); y += 12;
+      grid([{ h: 'Positions', w: 100, bold: true }, ...(cr.f0 || []).map((s) => ({ h: s.ch, w: scw }))], [['F0 Value', ...(cr.f0 || []).map((s) => s.f0)]], { headH: 13, rowH: 12 });
+    } else {
+      newPage(isRoom ? 'Summary Report' : 'Summary Report & Conclusion');
+      doc.font('B').fontSize(10).text('SUMMARY REPORT', VL, y, { width: VW, align: 'center' }); y += 14;
+      doc.fontSize(8.5).text(isRoom ? 'MINIMUM, MAXIMUM & AVERAGE TEMPERATURE & RELATIVE HUMIDITY TABLE' : 'MINIMUM, MAXIMUM & AVERAGE TEMPERATURE TABLE', VL, y, { width: VW, align: 'center' }); y += 14;
+      const st = cr.stats || [], rh = cr.rhStats || [];
+      if (rh.length) {
+        const w = (VW - 140) / 6;
+        doc.rect(VL + 140, y, w * 3, 13).fillAndStroke(GREY, DARK); doc.rect(VL + 140 + w * 3, y, w * 3, 13).fillAndStroke(GREY, DARK);
+        doc.fillColor(DARK).font('B').fontSize(7.5).text('Temperature (ºC)', VL + 140, y + 3, { width: w * 3, align: 'center' }).text('Relative Humidity (%RH)', VL + 140 + w * 3, y + 3, { width: w * 3, align: 'center' }); y += 13;
+        grid([{ h: 'Data Logger Locations', w: 140, bold: true }, { h: 'Min. Temp (ºC)', w }, { h: 'Max. Temp (ºC)', w }, { h: 'Average (ºC)', w }, { h: 'Min. RH (%RH)', w }, { h: 'Max. RH (%RH)', w }, { h: 'Average (%RH)', w }],
+          st.map((s, i) => [s.ch, s.min, s.max, s.avg, rh[i]?.min ?? '—', rh[i]?.max ?? '—', rh[i]?.avg ?? '—']), { rowH: 13 });
+      } else {
+        const w = (VW - 160) / 3;
+        grid([{ h: 'Data Logger Positions', w: 160, bold: true }, { h: 'Min. Temp (ºC)', w }, { h: 'Max. Temp (ºC)', w }, { h: 'Average (ºC)', w }], st.map((s) => [s.ch, s.min, s.max, s.avg]), { rowH: 13 });
+      }
+      y += 8;
+      if (isRoom) {
+        doc.font('B').fontSize(8).text('Minimum & Maximum Temperature & Relative Humidity Locations', VL, y, { width: VW, align: 'center' }); y += 12;
+        const w = (VW - 140) / 4;
+        grid([{ h: 'Observation & Locations', w: 140, bold: true }, { h: 'Min. Temp (ºC)', w }, { h: 'Max. Temp (ºC)', w }, { h: 'Min. RH (%RH)', w }, { h: 'Max. RH (%RH)', w }],
+          [['Value', cr.minAt?.min ?? '—', cr.maxAt?.max ?? '—', cr.rhMinAt?.min ?? '—', cr.rhMaxAt?.max ?? '—'], ['at Location', cr.minAt?.ch ?? '—', cr.maxAt?.ch ?? '—', cr.rhMinAt?.ch ?? '—', cr.rhMaxAt?.ch ?? '—']], { rowH: 13 });
+        y += 10;
+        const ok = cr.pass;
+        const what = rh.length ? 'Temperature & Relative Humidity' : 'Temperature';
+        doc.font('B').fontSize(8.5).text('OBSERVATION: ', VL, y, { continued: true }).font('R').text(`During the ${what} mapping exercise in above Room, ${what} distribution is found ${ok ? 'satisfactory' : `not satisfactory (excursion at ${(cr.excursionAt || []).join(', ')})`}.`, { width: VW }); y += 16;
+        doc.font('B').text('FINAL CONCLUSION: ', VL, y, { continued: true }).font('R').text(ok ? `Based on the above study, ${what} distribution is within the acceptance criteria. So, it qualifies the ${what} Distribution test.` : `Based on the above study, ${what} distribution is not within the acceptance criteria.`, { width: VW }); y += 16;
+        doc.text(`The Minimum Temperature Location is at ${cr.minAt?.ch ?? '—'} while Maximum Temperature Location is at ${cr.maxAt?.ch ?? '—'}.`, VL, y, { width: VW, align: 'center' }); y += 11;
+        if (rh.length) { doc.text(`The Minimum Relative Humidity Location is at ${cr.rhMinAt?.ch ?? '—'} while Maximum Relative Humidity Location is at ${cr.rhMaxAt?.ch ?? '—'}.`, VL, y, { width: VW, align: 'center' }); y += 11; }
+        doc.text(`So, it is recommended that the Thermometer shall be located on location ${data.monitorAt || cr.maxAt?.ch || '—'} for routine monitoring.`, VL, y, { width: VW, align: 'center' }); y += 14;
+      } else {
+        doc.font('B').fontSize(8).text('Average, Minimum & Maximum of Temperature Positions', VL, y, { width: VW, align: 'center' }); y += 12;
+        const w = (VW - 160) / 2;
+        grid([{ h: 'Observation & Positions', w: 160, bold: true }, { h: 'Average Min. Temp (ºC)', w }, { h: 'Average Max. Temp (ºC)', w }], [['Value', cr.avgMin ?? '—', cr.avgMax ?? '—'], ['at Positions', cr.minAt?.ch ?? '—', cr.maxAt?.ch ?? '—']], { rowH: 13 });
+        y += 10;
+        doc.rect(VL + 100, y, VW - 200, 14).fillAndStroke(GREY, DARK); doc.fillColor(DARK).font('B').fontSize(9).text('Conclusion', VL + 100, y + 3.5, { width: VW - 200, align: 'center' }); y += 18;
+        doc.font('R').fontSize(8.5).text(cr.pass ? `Based on the Summary Report, it is Concluded the ${a.name} (Equipment ID : ${a.tag}), is operating within the acceptance Criteria.` : `Based on the Summary Report, the ${a.name} (Equipment ID : ${a.tag}) is NOT operating within the acceptance criteria — excursion at ${(cr.excursionAt || []).join(', ')}.`, VL + 100, y, { width: VW - 200, align: 'center' }); y += 24;
+      }
+    }
+  }
+  if (isRoom && tempCycles.length) { const cr = tempCycles[0].res || {}; const mark = {}; if (cr.minAt) mark[cr.minAt.ch] = 'min'; if (cr.maxAt) mark[cr.maxAt.ch] = 'max'; diagram('Diagram Indicating Minimum & Maximum Temperature Locations', mark); }
+  // ---------- conclusion & annexure ----------
+  newPage(isAC ? 'Conclusion & Annexure' : 'Annexure');
+  if (isAC) {
+    heading('CONCLUSION', { align: 'center' });
+    const ok = (res.cycles || []).every((c) => c.pass);
+    doc.font('R').fontSize(8.5).text(ok ? `Based on the above observation and summary report for the above ${tempCycles.length === 3 ? 'three ' : ''}Cycles of the ${a.name} (Equipment ID: ${a.tag}), it is concluded that the above equipment is operating within the acceptance criteria.`
+      : `Based on the above observation and summary report, the ${a.name} (Equipment ID: ${a.tag}) is NOT operating within the acceptance criteria — refer summary report.`, VL + 80, y, { width: VW - 160, align: 'center' });
+    y += 34;
+  }
+  heading('ANNEXURE', { align: 'center' });
+  grid([{ h: `SENSORS ${isRoom ? 'LOCATIONS' : 'POSITIONS'}`, w: 200 }, { h: isAC ? 'SENSORS SR. NO.' : 'CERTIFICATE NO.', w: 220 }, { h: 'CORRESPONDS IN RAW DATA TO', w: 220 }],
+    loggers.map((l) => [l.pos || l.ch, isAC ? (l.serial || l.id || '') : (l.certNo || findInst(l)?.calCertNo || ''), l.ch || l.pos]), { x0: VL + (VW - 640) / 2, rowH: 13 });
+  // signatures
+  const sy = Math.max(y + 14, VB - 66);
+  const sw = [110, (VW - 110) / 4];
+  const sx = (i) => VL + sw[0] + sw[1] * i;
+  [['', 'Done By', 'Checked By', 'Reviewed By', 'Approved By'], ['Signature', '', '', '', ''], ['Name', testedBy || '', '', approvedBy || '', ''], ['Organization', '', '', '', '']].forEach((row, ri) => {
+    const ry = sy + [0, 14, 36, 50][ri], h = ri === 1 ? 22 : 14;
+    row.forEach((t, ci) => { const x = ci ? sx(ci - 1) : VL, w = ci ? sw[1] : sw[0]; if (ri === 3 && ci > 0) return; doc.rect(x, ry, w, h).lineWidth(0.6).stroke(); doc.font(ri === 0 || ci === 0 ? 'B' : 'R').fontSize(7.5).text(t, x + 3, ry + 3.5, { width: w - 6, align: ci ? 'center' : 'left' }); });
+    if (ri === 3) { doc.rect(sx(0), ry, sw[1] * 2, h).stroke(); doc.font('B').text(`For ${co}`, sx(0), ry + 3.5, { width: sw[1] * 2, align: 'center' }); doc.rect(sx(2), ry, sw[1] * 2, h).stroke(); doc.text(`For ${clientName}`, sx(2), ry + 3.5, { width: sw[1] * 2, align: 'center' }); }
+  });
+
+  // ---------- index + page numbers ----------
+  const range = doc.bufferedPageRange();
+  const total = range.count + (data.rawAttached === false ? 0 : 0);
+  doc.switchToPage(indexPage);
+  y = TOP - 14;
+  heading('INDEX', { align: 'center', size: 11 });
+  const seen = []; sections.forEach((s) => { if (!seen.some((x) => x.title === s.title)) seen.push(s); });
+  seen.push({ title: 'Attachment – Raw data', page: '---' });
+  grid([{ h: 'Sr. No.', w: 60 }, { h: 'Contents', w: VW - 150, align: 'left' }, { h: 'Page No.', w: 90 }], seen.map((s, i) => [`${i + 1}.`, s.title, s.page]), { rowH: 13 });
+  for (let i = 0; i < range.count; i++) {
+    doc.switchToPage(i);
+    if (i === 0) doc.font('B').fontSize(9).fillColor(DARK).text(`Page No. 1 of ${total}`, 0, PH - 70, { width: PW, align: 'center' });
+    else doc.font('B').fontSize(7.5).fillColor(DARK).text(`Page No.   :   ${i + 1} of ${total}`, VR - 150, 30, { width: 150, align: 'right' });
   }
   doc.end();
 }
