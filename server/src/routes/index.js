@@ -599,7 +599,7 @@ async function renderReport(out, cert, req, graphs) {
   // add make / model / cal date of master instruments (snapshot keeps code, cert no., validity)
   const codes = [...new Set(certs.flatMap((c) => (c.instruments || []).map((i) => i.code)))];
   const ris = await M.RefInstrument.find({ code: { $in: codes } }).lean();
-  certs.forEach((c) => (c.instruments || []).forEach((i) => { const r = ris.find((x) => x.code === i.code); if (r) Object.assign(i, { make: i.make || r.make, model: i.model || r.model, serial: i.serial || r.serial, calDate: i.calDate || r.calDate }); }));
+  certs.forEach((c) => (c.instruments || []).forEach((i) => { const r = ris.find((x) => x.code === i.code); if (r) Object.assign(i, { make: i.make || r.make, model: i.model || r.model, serial: i.serial || r.serial, calDate: i.calDate || r.calDate, range: i.range || r.range, calCertNo: i.calCertNo || r.calCertNo, validTill: i.validTill || r.dueDate }); }));
   const job = cert.job ? await M.Job.findById(cert.job).lean() : null;
   await reportPdf(out, { reportNo: cert.reportNo || cert.number, certs, assets, client, site: cert.site, job, testedBy: cert.testedBy, approvedBy: cert.approvedBy, graphs, baseUrl: baseUrl(req) });
 }

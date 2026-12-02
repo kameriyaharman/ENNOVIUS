@@ -38,6 +38,7 @@ async function reportPdf(out, { reportNo, certs, assets, client, site, job, appr
   doc.pipe(out);
 
   const kind = kindOf(assets);
+  if (certs.length && certs.every((c) => c.reading?.calc === 'calibration')) return calibrationPages(doc, { reportNo, certs, assets, client, site, testedBy, approvedBy, baseUrl, company });
   const siteObj = (client?.sites || []).find((s) => s.name === site);
   const customer = [client?.billingName || client?.name, siteObj?.address || site].filter(Boolean).join(', ');
   const clientShort = client?.name || 'Client';
@@ -344,6 +345,130 @@ async function reportPdf(out, { reportNo, certs, assets, client, site, job, appr
     doc.rect(L + cw[0], rowsY[3], cw[1] + cw[2], 14).stroke(); doc.text(`For (${company.name.toUpperCase()})`, L + cw[0], rowsY[3] + 3.5, { width: cw[1] + cw[2], align: 'center' });
     doc.rect(L + cw[0] + cw[1] + cw[2], rowsY[3], cw[3], 14).stroke(); doc.text(`For (${clientShort})`, L + cw[0] + cw[1] + cw[2], rowsY[3] + 3.5, { width: cw[3], align: 'center' });
     if (qr && i === coverPages) { doc.image(qr, L + 4, 25, { width: 30 }); doc.font('R').fontSize(5).text('Scan to verify', L, 56, { width: 38, align: 'center' }); }
+  }
+  doc.end();
+}
+
+// ===================== CALIBRATION REPORT (Formats Calibration / Magnehelic Gauge) =====================
+// One page per instrument: CERTIFICATE NO: IS12532627/MB-TIS-003, info grid, results table
+// (single UUC/STD/±ERROR, ascending+descending for gauges, set/reset for switches), standards used, remark, notes.
+async function calibrationPages(doc, { reportNo, certs, assets, client, site, testedBy, approvedBy, baseUrl, company }) {
+  const CL = 48, CR = 547, CW = CR - CL;
+  const siteObj = (client?.sites || []).find((s) => s.name === site);
+  const customer = [client?.billingName || client?.name, siteObj?.address || site].filter(Boolean).join(', ');
+  const n = (v) => (v === null || v === undefined || v === '' ? '—' : v);
+  const fmtNum = (v, dp) => (v === null || v === undefined || v === '' ? '—' : dp != null && !isNaN(Number(v)) ? Number(v).toFixed(dp) : String(v));
+  const decs = (arr) => Math.min(3, Math.max(0, ...arr.filter((v) => v !== null && v !== undefined && v !== '').map((v) => (String(v).split('.')[1] || '').length)));
+  let y = 0, pageIdx = 0;
+  const total = certs.length;
+
+  for (const c of certs) {
+    const a = assets.find((x) => String(x._id) === String(c.asset)) || {};
+    const data = c.reading?.data || {};
+    const res = c.reading?.result || {};
+    const unit = res.unit || data.unit || '';
+    const mode = res.mode || ((res.points || []).some((p) => p.down !== null && p.down !== undefined) ? 'updown' : 'single');
+    doc.addPage({ size: 'A4', margin: 0 });
+    pageIdx++;
+    y = 40;
+    doc.fillColor(DARK).font('B').fontSize(14).text('CALIBRATION REPORT', CL, y, { width: CW, align: 'center' }); y += 24;
+    doc.font('B').fontSize(9).text(`CERTIFICATE NO: ${c.reportNo || reportNo}`, CL, y); y += 16;
+    // customer box
+    doc.lineWidth(0.8).strokeColor(DARK);
+    doc.rect(CL, y, CW * 0.42, 34).stroke(); doc.rect(CL + CW * 0.42, y, CW * 0.58, 34).stroke();
+    doc.font('B').fontSize(8.5).text('CUSTOMER NAME & ADDRESS:', CL + 5, y + 12);
+    doc.font('B').fontSize(8).text(customer, CL + CW * 0.42 + 5, y + 5, { width: CW * 0.58 - 10, height: 28 });
+    y += 42;
+    // info grid
+    const cw = [CW * 0.2, CW * 0.25, CW * 0.2, CW * 0.35];
+    const cell = (x, w, h, t, bold) => { doc.rect(x, y, w, h).lineWidth(0.6).stroke(); doc.font(bold ? 'B' : 'R').fontSize(7.8).text(String(t ?? ''), x + 4, y + (h > 16 ? 4 : 4.5), { width: w - 8 }); };
+    const rowH = (vals) => Math.max(16, ...vals.map((v, i) => doc.font(i % 2 ? 'R' : 'B').fontSize(7.8).heightOfString(String(v ?? ''), { width: cw[i] - 8 }) + 8));
+    const row4 = (k1, v1, k2, v2) => { const h = rowH([k1, v1, k2, v2]); let x = CL; [[k1, 1], [v1, 0], [k2, 1], [v2, 0]].forEach(([t, b], i) => { cell(x, cw[i], h, t, b); x += cw[i]; }); y += h; };
+    const row2 = (k1, v1) => { const h = 16; cell(CL, cw[0], h, k1, 1); cell(CL + cw[0], CW - cw[0], h, v1, 0); y += h; };
+    row4('INSTRUMENT:', a.name, 'INSTRUMENT ID:', a.tag);
+    row4('MAKE:', n(a.make), 'TYPE:', n(data.instType || a.model));
+    row4('RANGE:', n(data.range || a.range), 'LEAST COUNT:', n(data.leastCount || a.leastCount));
+    const acc = data.accuracyText || a.accuracy || (data.accuracyPct ? `± ${data.accuracyPct} % F.S.` : res.tolerance ? `± ${res.tolerance} ${unit}` : '—');
+    row4('ACCURACY / ACCEPTANCE CRITERIA:', acc, 'EQUIPMENT:', n(data.equipment || 'NA'));
+    row4('DEPARTMENT/SECTION:', n(data.department || a.department), 'EQUIPMENT ID:', n(data.equipmentId || 'NA'));
+    row2('LOCATION:', n(data.location || a.area || a.site));
+    row4('CALIBRATION DATE:', d8(c.testDate), 'NEXT CALIBRATION DUE:', d8(c.nextDue));
+    { const h = 16; doc.rect(CL, y, CW, h).stroke(); doc.font('B').fontSize(7.8).text('ENVIRONMENTAL CONDITIONS:', CL + 4, y + 4.5, { continued: true }).font('R').text(`        TEMPERATURE:  ${data.ambientT != null && data.ambientT !== '' ? `${data.ambientT}°C` : '—'}                        RELATIVE HUMIDITY:  ${data.ambientRH != null && data.ambientRH !== '' ? `${data.ambientRH} % RH` : '—'}`); y += h; }
+    y += 14;
+    doc.font('B').fontSize(10).text('CALIBRATION RESULTS:', CL, y); y += 16;
+
+    // results table
+    const u = unit ? `(${unit})` : '';
+    const grid = (cols, rows, headH = 34) => {
+      const tx = CL + 6, tw = CW - 12;
+      const ws = cols.map((c) => c.w * tw);
+      let x = tx;
+      cols.forEach((col, i) => { doc.rect(x, y, ws[i], headH).lineWidth(0.6).stroke(); doc.font('B').fontSize(7.5).text(col.h, x + 2, y + headH / 2 - doc.heightOfString(col.h, { width: ws[i] - 4 }) / 2, { width: ws[i] - 4, align: 'center' }); x += ws[i]; });
+      y += headH;
+      rows.forEach((r) => {
+        x = tx;
+        cols.forEach((col, i) => { doc.rect(x, y, ws[i], 17).stroke(); doc.font('R').fontSize(7.8).text(String(r[i] ?? ''), x + 2, y + 5, { width: ws[i] - 4, align: 'center' }); x += ws[i]; });
+        y += 17;
+      });
+    };
+    const pts = res.points || [];
+    if (mode === 'switch') {
+      const dp = decs(pts.flatMap((p) => [p.set, p.reset]));
+      grid([{ h: 'SR. NO.', w: 0.12 }, { h: `Set Point\n${u}`, w: 0.3 }, { h: `Reset Point\n${u}`, w: 0.3 }, { h: `±ERROR\n${u}`, w: 0.28 }],
+        pts.map((p, i) => [`${i + 1}.`, fmtNum(p.set, dp), fmtNum(p.reset, dp), fmtNum(p.error, dp)]));
+    } else if (mode === 'updown') {
+      const dpU = decs(pts.flatMap((p) => [p.up, p.down])), dpS = decs(pts.flatMap((p) => [p.std, p.stdDown]));
+      const dpE = Math.max(dpU, dpS);
+      grid([{ h: 'SR. NO.', w: 0.08 }, { h: `UUC READING\n${u}`, w: 0.14 }, { h: `STANDARD READING\n${u}`, w: 0.16 }, { h: `±ERROR\n${u}`, w: 0.12 }, { h: `UUC READING\n${u}`, w: 0.14 }, { h: `STANDARD READING\n${u}`, w: 0.16 }, { h: `±ERROR\n${u}`, w: 0.2 }],
+        pts.map((p, i) => [`${i + 1}.`, fmtNum(p.up, dpU), fmtNum(p.std, dpS), fmtNum(p.errUp, dpE), fmtNum(p.down, dpU), fmtNum(p.stdDown, dpS), fmtNum(p.errDown, dpE)]), 40);
+    } else {
+      const dp = decs(pts.flatMap((p) => [p.up, p.std]));
+      grid([{ h: 'SR. NO.', w: 0.12 }, { h: `UUC READING\n${u}`, w: 0.3 }, { h: `STANDARD READING\n${u}`, w: 0.3 }, { h: `± ERROR\n${u}`, w: 0.28 }],
+        pts.map((p, i) => [`${i + 1}.`, fmtNum(p.up, dp), fmtNum(p.std, dp), fmtNum(p.errUp ?? p.error, dp)]));
+    }
+    y += 16;
+
+    // standards used
+    doc.font('B').fontSize(10).text('DETAILS OF CALIBRATION STANDARDS USED:', CL, y); y += 15;
+    const sw = [0.08, 0.32, 0.17, 0.13, 0.15, 0.15].map((k) => k * CW);
+    const sh = ['SR.\nNO.', 'IDENTIFICATION', 'RANGE', 'ID NO.', 'CAL DATE', 'DUE DATE'];
+    let x = CL;
+    sh.forEach((t, i) => { doc.rect(x, y, sw[i], 26).lineWidth(0.6).stroke(); doc.font('B').fontSize(7.5).text(t, x + 2, y + (t.includes('\n') ? 4 : 9), { width: sw[i] - 4, align: 'center' }); x += sw[i]; });
+    y += 26;
+    const stds = (c.instruments || []).length ? c.instruments : [{ name: '—' }];
+    stds.forEach((s, i) => {
+      const ident = `NAME: ${s.name || '—'}${s.calCertNo ? `\nCER. NO.: ${s.calCertNo}` : ''}`;
+      const h = Math.max(30, doc.font('R').fontSize(7.5).heightOfString(ident, { width: sw[1] - 8 }) + 12);
+      const vals = [`${i + 1}.`, ident, n(s.range), n(s.code || s.serial), d8(s.calDate), d8(s.validTill || s.dueDate)];
+      x = CL;
+      vals.forEach((t, k) => { doc.rect(x, y, sw[k], h).stroke(); const th = doc.font('R').fontSize(7.5).heightOfString(String(t), { width: sw[k] - 8 }); doc.text(String(t), x + 4, y + (h - th) / 2, { width: sw[k] - 8, align: 'center' }); x += sw[k]; });
+      y += h;
+    });
+    y += 8;
+    doc.font('B').fontSize(7.8).text('The Standard(s) used for calibration is /are calibrated by using reference Standards traceable to National / International Standards.', CL, y, { width: CW }); y += 30;
+    const remark = res.outcome === 'Adjusted' ? 'THE INSTRUMENT CALIBRATED IS WITHIN THE SPECIFIED ACCURACY LIMITS AFTER ADJUSTMENT.'
+      : c.pass === false || res.pass === false ? 'THE INSTRUMENT CALIBRATED IS NOT WITHIN THE SPECIFIED ACCURACY LIMITS.' : 'THE INSTRUMENT CALIBRATED IS WITHIN THE SPECIFIED ACCURACY LIMITS.';
+    doc.font('B').fontSize(7.8).text(`REMARK: ${remark}`, CL, y, { width: CW }); y += 12;
+    doc.font('R').fontSize(7.3).text('NOTE:', CL + 22, y); y += 10;
+    for (const t of ['UUC: Unit Under Calibration.', 'ERROR: UUC READING – STANDARD READING', 'This report refers only to the particular item calibrated at site / Laboratory.', 'Any correction in this certificate invalidates the certificate.']) {
+      doc.rect(CL + 30, y + 2, 4, 4).lineWidth(0.4).stroke(); doc.text(t, CL + 42, y, { width: CW - 42 }); y += 10;
+    }
+    // signatures (bottom)
+    const sy = Math.max(y + 18, 842 - 130);
+    const third = CW / 3;
+    doc.font('B').fontSize(7.8);
+    doc.text('CALIBRATED BY:', CL + 10, sy); doc.text('CHECKED BY:', CL + third + 20, sy); doc.text('VERIFIED BY:', CL + 2 * third + 20, sy);
+    doc.font('R').fontSize(7.5);
+    if (testedBy) doc.text(testedBy, CL + 10, sy + 28);
+    if (approvedBy) doc.text(`Reviewed: ${approvedBy}`, CL + 10, sy + 38);
+    doc.font('B').fontSize(7.5).text('(User Dept.)', CL + third + 20, sy + 40); doc.text('(Quality Assurance)', CL + 2 * third + 20, sy + 40);
+    doc.font('B').fontSize(7.8).text(company.name.toUpperCase().replace('PVT. LTD.', 'PVT. LTD'), CL, sy + 54, { width: third + 20 });
+    doc.text(client?.name || '', CL + third + 20, sy + 54, { width: third });
+    doc.font('B').fontSize(7.5).text(`PAGE NO-${pageIdx}/${total}`, CL, 842 - 48, { width: CW, align: 'center' });
+    if (c.verifyCode && baseUrl) {
+      const qr = await QRCode.toBuffer(`${baseUrl}/verify/${c.verifyCode}`, { margin: 0, width: 100 });
+      doc.image(qr, CR - 34, 30, { width: 32 }); doc.font('R').fontSize(5).text('Scan to verify', CR - 40, 64, { width: 44, align: 'center' });
+    }
   }
   doc.end();
 }

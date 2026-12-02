@@ -19,7 +19,7 @@ function fy(date = new Date()) {
 // format e.g. ENV/QT/{FY}/{####}
 async function nextNumber(kind, { prefix = '', date = new Date(), tag = '' } = {}) {
   const numbering = await getSetting('numbering');
-  const fmt = numbering[kind] || `${kind.toUpperCase()}-{####}`;
+  const fmt = numbering?.[kind] || defaults.numbering[kind] || `${kind.toUpperCase()}-{####}`;
   const d = new Date(date);
   const yymm = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}`;
   const fy4 = fy(d).replace('-', '');

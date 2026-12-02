@@ -59,15 +59,39 @@ export default function TestForm({ template, asset, value = {}, onChange, readOn
       body = <><table className="tbl"><thead><tr><th>From</th><th>To</th><th>DP (Pa)</th><th /></tr></thead><tbody>{(d.pairs || []).map((p, i) => <tr key={i}><td>{inp(p.from, (v) => setRow('pairs', i, 'from', v), 150, 'text')}</td><td>{inp(p.to, (v) => setRow('pairs', i, 'to', v), 150, 'text')}</td><td>{inp(p.pa, (v) => setRow('pairs', i, 'pa', v))}</td><td>{X('pairs', i)}</td></tr>)}</tbody></table>{!readOnly && <button className="btn sm" onClick={() => addRow('pairs', { from: asset?.name, to: 'Corridor' })}>+ Room pair</button>} <span className="muted">limit {res.limit}</span></>; break;
     case 'luxsound':
       body = <div className="grid g2"><div>Lux readings {[0, 1, 2, 3, 4].map((k) => <span key={k}>{inp(d.lux?.[k], (v) => { const a = [...(d.lux || [])]; a[k] = v; set('lux', a); }, 60)} </span>)}</div><div>Sound dB {[0, 1, 2].map((k) => <span key={k}>{inp(d.sound?.[k], (v) => { const a = [...(d.sound || [])]; a[k] = v; set('sound', a); }, 60)} </span>)}</div><div className="muted">{res.limit} · Avg lux {res.luxAvg} · Max dB {res.soundMax}</div></div>; break;
-    case 'calibration':
+    case 'calibration': {
+      const mode = d.mode || res.mode || template.limits?.mode || 'single';
+      const unit = d.unit ?? template.limits?.unit ?? '';
+      const txt = (k, ph, w = 130) => <input className="in sm" style={{ width: w }} placeholder={ph} disabled={readOnly} value={d[k] ?? ''} onChange={(e) => set(k, e.target.value)} />;
+      const ok = (p) => p && (p.pass ? <span className="ok-t">✔</span> : <span className="bad-t">✖</span>);
       body = <>
-        <div className="row small" style={{ marginBottom: 6 }}>Full scale {inp(d.fullScale, (v) => set('fullScale', v))} Accuracy % FS {inp(d.accuracyPct, (v) => set('accuracyPct', v))} or ± tolerance {inp(d.toleranceAbs, (v) => set('toleranceAbs', v))} → tolerance <b>±{res.tolerance}</b></div>
-        <table className="tbl"><thead><tr><th>Std.</th><th>UUC ↑</th><th>UUC ↓</th><th className="num">Error</th><th>Res.</th><th /></tr></thead><tbody>
-          {(d.points || []).map((p, i) => <tr key={i}><td>{inp(p.std, (v) => setRow('points', i, 'std', v))}</td><td>{inp(p.up, (v) => setRow('points', i, 'up', v))}</td><td>{inp(p.down, (v) => setRow('points', i, 'down', v))}</td><td className="num">{res.points?.[i]?.error}</td><td>{res.points?.[i] && (res.points[i].pass ? <span className="ok-t">✔</span> : <span className="bad-t">✖</span>)}</td><td>{X('points', i)}</td></tr>)}
+        <div className="row small" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+          Format <select className="in sm" style={{ width: 210 }} disabled={readOnly} value={mode} onChange={(e) => set('mode', e.target.value)}>
+            <option value="single">UUC / Standard / ±Error (temp., IR gun…)</option><option value="updown">Ascending + Descending (gauges)</option><option value="switch">Set / Reset point (switch)</option></select>
+          Unit {txt('unit', '°C / bar / Pascal', 80)}
+          Type <select className="in sm" style={{ width: 90 }} disabled={readOnly} value={d.instType || ''} onChange={(e) => set('instType', e.target.value)}><option value="">—</option><option>Digital</option><option>Analog</option></select>
+        </div>
+        <div className="row small" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+          Full scale {inp(d.fullScale, (v) => set('fullScale', v))} Accuracy % FS {inp(d.accuracyPct, (v) => set('accuracyPct', v))} or ± {inp(d.toleranceAbs, (v) => set('toleranceAbs', v))} → <b>±{res.tolerance} {unit}</b>
+          · Equipment {txt('equipment', 'e.g. BOD Incubator')} Equipment ID {txt('equipmentId', 'e.g. MB-BOD-001', 110)}
+        </div>
+        {mode === 'switch' ? <table className="tbl"><thead><tr><th>Set point</th><th>Reset point</th><th className="num">±Error</th><th /></tr></thead><tbody>
+          {(d.points || []).map((p, i) => <tr key={i}><td>{inp(p.set, (v) => setRow('points', i, 'set', v))}</td><td>{inp(p.reset, (v) => setRow('points', i, 'reset', v))}</td><td className="num">{res.points?.[i]?.error}</td><td>{X('points', i)}</td></tr>)}
         </tbody></table>
-        {!readOnly && <button className="btn sm" onClick={() => { const fs = Number(d.fullScale) || 0; set('points', (d.points || []).length ? [...d.points, {}] : [0, 0.25, 0.5, 0.75, 1].map((k) => ({ std: Math.round(fs * k * 100) / 100 }))); }}>{(d.points || []).length ? '+ Point' : '+ 5 points (0–100 %)'}</button>}
+        : mode === 'updown' ? <table className="tbl"><thead><tr><th colSpan={3}>Ascending</th><th colSpan={3}>Descending</th><th /></tr><tr><th>UUC</th><th>Standard</th><th className="num">±Err</th><th>UUC</th><th>Standard</th><th className="num">±Err</th><th /></tr></thead><tbody>
+          {(d.points || []).map((p, i) => <tr key={i}><td>{inp(p.up, (v) => setRow('points', i, 'up', v))}</td><td>{inp(p.std, (v) => setRow('points', i, 'std', v))}</td><td className="num">{res.points?.[i]?.errUp}</td><td>{inp(p.down, (v) => setRow('points', i, 'down', v))}</td><td>{inp(p.stdDown, (v) => setRow('points', i, 'stdDown', v))}</td><td className="num">{res.points?.[i]?.errDown}</td><td>{ok(res.points?.[i])} {X('points', i)}</td></tr>)}
+        </tbody></table>
+        : <table className="tbl"><thead><tr><th>UUC reading</th><th>Standard reading</th><th className="num">±Error</th><th /></tr></thead><tbody>
+          {(d.points || []).map((p, i) => <tr key={i}><td>{inp(p.up, (v) => setRow('points', i, 'up', v))}</td><td>{inp(p.std, (v) => setRow('points', i, 'std', v))}</td><td className="num">{res.points?.[i]?.errUp ?? res.points?.[i]?.error}</td><td>{ok(res.points?.[i])} {X('points', i)}</td></tr>)}
+        </tbody></table>}
+        {!readOnly && <button className="btn sm" onClick={() => {
+          if (mode === 'switch' || (d.points || []).length) return set('points', [...(d.points || []), {}]);
+          const fs = Number(d.fullScale) || 0, ks = [0, 0.25, 0.5, 0.75, 1];
+          set('points', ks.map((k, i) => (mode === 'updown' ? { up: Math.round(fs * k * 100) / 100, down: Math.round(fs * ks[4 - i] * 100) / 100 } : { up: Math.round(fs * k * 100) / 100 })));
+        }}>{(d.points || []).length || mode === 'switch' ? '+ Point' : '+ 5 points (0–100 %)'}</button>}
         <div className="row" style={{ marginTop: 8 }}>Outcome <select className="in sm" style={{ width: 160 }} disabled={readOnly} value={d.outcome || ''} onChange={(e) => set('outcome', e.target.value)}><option value="">Auto</option><option>Pass</option><option>Adjusted</option><option>Fail</option></select> Ambient {inp(d.ambientT, (v) => set('ambientT', v), 60)} °C {inp(d.ambientRH, (v) => set('ambientRH', v), 60)} %RH</div>
       </>; break;
+    }
     case 'checks': {
       const rows = d.checks?.length ? d.checks : (template.limits?.checks || []).map((c) => ({ ...c, value: '' }));
       body = <table className="tbl"><thead><tr><th>Parameter</th><th>Observed</th><th>Acceptance</th><th>Gas detector tube (batch / QC no. / expiry)</th><th>Result</th></tr></thead><tbody>{rows.map((c, i) => <tr key={i}><td>{c.param}</td><td>{inp(c.value, (v) => { const a = rows.map((x) => ({ ...x })); a[i].value = v; set('checks', a); }, 100)}</td><td>{c.op} {c.limit}</td><td>{inp(c.tube, (v) => { const a = rows.map((x) => ({ ...x })); a[i].tube = v; set('checks', a); }, 200, 'text')}</td><td>{res.checks?.[i] && (res.checks[i].pass ? <span className="ok-t">Complies</span> : <span className="bad-t">Fails</span>)}</td></tr>)}</tbody></table>;

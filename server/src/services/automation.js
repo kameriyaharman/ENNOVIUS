@@ -132,12 +132,14 @@ async function approveJob(job, req, { remark, checklist } = {}) {
     const testDate = r.at || job.checkIn?.at || issueDate;
     const validity = t.validityMonths || asset.frequencyMonths || 12;
     const nextDue = new Date(addMonths(testDate, validity).getTime() - 86400e3);
+    const isCal = t.calc === 'calibration';
     const group = (asset.type === 'Room' && asset.ahu) ? asset.ahu : asset.tag;
-    if (!reportNos[group]) reportNos[group] = await nextNumber('report', { date: issueDate, tag: String(group).replace(/\s+/g, '-') });
+    const gk = `${isCal ? 'cal' : 'rep'}|${group}`; // calibration → one CALIBRATION REPORT per instrument (IS####FY/ID)
+    if (!reportNos[gk]) reportNos[gk] = await nextNumber(isCal ? 'calReport' : 'report', { date: issueDate, tag: String(group).replace(/\s+/g, '-') });
     const repaired = r.result?.repaired;
     const cert = await M.Certificate.create({
       number: await nextNumber('certificate', { prefix: t.prefix || 'GEN', date: issueDate }),
-      reportNo: reportNos[group], reportGroup: group,
+      reportNo: reportNos[gk], reportGroup: group,
       verifyCode: crypto.randomBytes(8).toString('hex'),
       job: job._id, workOrder: job.workOrder, client: job.client, asset: asset._id,
       assetTag: asset.tag, assetName: asset.name, area: asset.area, site: job.site, isoClass: asset.isoClass,

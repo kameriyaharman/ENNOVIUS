@@ -89,17 +89,39 @@ const calcs = {
     return { luxAvg: r(lux, 0), soundMax: sound, limit: `Lux ≥ ${luxMin}, Sound ≤ ${soundMax} dB`, pass: lux >= luxMin && sound <= soundMax };
   },
 
-  // Calibration: data: { fullScale, accuracyPct | toleranceAbs, points:[{std, up, down}], asFound, asLeft }
-  calibration(data) {
+  // Calibration (Ennovius CALIBRATION REPORT formats). data: { mode, unit, fullScale, accuracyPct | toleranceAbs, points, outcome }
+  //  mode 'single' : points [{ up: UUC, std }]                       — temperature indicator, IR gun, controller…
+  //  mode 'updown' : points [{ up, std, down, stdDown }]             — pressure / magnehelic gauges (ascending + descending)
+  //  mode 'switch' : points [{ set, reset }]                         — pressure switch (set / reset point)
+  //  error = | UUC reading − standard reading |
+  calibration(data, lim = {}) {
     const fs = num(data.fullScale);
-    const tol = !isNaN(num(data.toleranceAbs)) ? num(data.toleranceAbs) : r(((num(data.accuracyPct) || 0) * fs) / 100, 4);
-    const points = (data.points || []).map((p) => {
-      const std = num(p.std), up = num(p.up), down = num(p.down);
-      const err = Math.max(isNaN(up) ? 0 : Math.abs(up - std), isNaN(down) ? 0 : Math.abs(down - std));
-      return { std, up: isNaN(up) ? null : up, down: isNaN(down) ? null : down, error: r(err, 4), pass: err <= tol + 1e-9 };
-    });
+    const tol = !isNaN(num(data.toleranceAbs)) ? num(data.toleranceAbs) : r(((num(data.accuracyPct) || 0) * (fs || 0)) / 100, 4);
+    const has = (v) => v !== undefined && v !== null && v !== '';
+    const mode = data.mode || lim.mode || ((data.points || []).some((p) => has(p.down)) ? 'updown' : (data.points || []).some((p) => has(p.set)) ? 'switch' : 'single');
+    const ok = (e) => !isNaN(e) && (!tol || e <= tol + 1e-9);
+    let points;
+    if (mode === 'switch') {
+      points = (data.points || []).map((p) => {
+        const set = num(p.set), reset = num(p.reset);
+        const err = isNaN(set) || isNaN(reset) ? NaN : Math.abs(set - reset);
+        return { set: isNaN(set) ? null : set, reset: isNaN(reset) ? null : reset, error: isNaN(err) ? null : r(err, 4), pass: !isNaN(err) };
+      });
+    } else {
+      points = (data.points || []).map((p) => {
+        const std = num(p.std), up = num(p.up), down = num(p.down);
+        const stdDown = has(p.stdDown) ? num(p.stdDown) : std;
+        const errUp = isNaN(up) || isNaN(std) ? NaN : Math.abs(up - std);
+        const errDown = mode === 'updown' && !isNaN(down) && !isNaN(stdDown) ? Math.abs(down - stdDown) : NaN;
+        const err = Math.max(isNaN(errUp) ? 0 : errUp, isNaN(errDown) ? 0 : errDown);
+        const pass = ok(errUp) && (mode !== 'updown' || isNaN(down) || ok(errDown));
+        return { std: isNaN(std) ? null : std, up: isNaN(up) ? null : up, down: isNaN(down) ? null : down, stdDown: isNaN(stdDown) ? null : stdDown,
+          errUp: isNaN(errUp) ? null : r(errUp, 4), errDown: isNaN(errDown) ? null : r(errDown, 4), error: r(err, 4), pass };
+      });
+    }
     const pass = points.length > 0 && points.every((p) => p.pass);
-    return { tolerance: tol, points, maxError: r(Math.max(0, ...points.map((p) => p.error)), 4), outcome: data.outcome || (pass ? 'Pass' : 'Fail'), pass: data.outcome === 'Adjusted' ? true : pass };
+    return { mode, unit: data.unit || lim.unit || '', tolerance: tol, points, maxError: r(Math.max(0, ...points.map((p) => p.error || 0)), 4),
+      outcome: data.outcome || (pass ? 'Pass' : 'Fail'), pass: data.outcome === 'Adjusted' ? true : data.outcome === 'Fail' ? false : pass };
   },
 
   // Generic parameter checks (compressed air, pure steam): data: { checks:[{param, value, limit, op:'<=|>=' }] }

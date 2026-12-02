@@ -114,16 +114,32 @@ function form(tpl, d, set, setRow, full, res) {
       {(d.locations || []).map((l, i) => <Row key={i}><L t={l.id} /><NumCell width={100} value={l.p05} onChange={(v) => setRow('locations', i, 'p05', v)} /><NumCell width={100} value={l.p50} onChange={(v) => setRow('locations', i, 'p50', v)} /></Row>)}
       <Btn small kind="light" title="+ Location" onPress={() => add('locations', { id: `L${(d.locations || []).length + 1}` })} />
     </>;
-    case 'calibration': return <>
-      <Row><Text style={s.small}>Full scale</Text><NumCell value={d.fullScale} onChange={(v) => set('fullScale', v)} /><Text style={s.small}>Acc. % FS</Text><NumCell value={d.accuracyPct} onChange={(v) => set('accuracyPct', v)} /></Row>
-      <Row><Text style={s.small}>or ± tolerance</Text><NumCell value={d.toleranceAbs} onChange={(v) => set('toleranceAbs', v)} /><Text style={s.small}>→ ±{res.tolerance}</Text></Row>
-      <Row><L t="Std" w={58} /><L t="UUC ↑" w={58} /><L t="UUC ↓" w={58} /><L t="Error" w={50} /></Row>
-      {(d.points || []).map((p, i) => <Row key={i}><NumCell value={p.std} onChange={(v) => setRow('points', i, 'std', v)} /><NumCell value={p.up} onChange={(v) => setRow('points', i, 'up', v)} /><NumCell value={p.down} onChange={(v) => setRow('points', i, 'down', v)} /><Text style={{ color: res.points?.[i]?.pass ? C.ok : C.bad, fontWeight: '700' }}>{res.points?.[i]?.error ?? ''} {res.points?.[i] ? (res.points[i].pass ? '✔' : '✖') : ''}</Text></Row>)}
-      <Btn small kind="light" title={(d.points || []).length ? '+ Point' : '+ 5 points (0–100 %)'} onPress={() => { const fs = Number(d.fullScale) || 0; set('points', (d.points || []).length ? [...d.points, {}] : [0, 0.25, 0.5, 0.75, 1].map((k) => ({ std: Math.round(fs * k * 100) / 100 }))); }} />
-      <Text style={s.label}>Result</Text>
-      <View style={[s.row, { gap: 6 }]}>{['Pass', 'Adjusted', 'Fail'].map((o) => <Chip key={o} t={o === 'Adjusted' ? 'Adjusted → re-cal' : o === 'Fail' ? 'Fail – replace' : o} on={d.outcome === o} onPress={() => set('outcome', d.outcome === o ? '' : o)} />)}</View>
-      <Row><Text style={s.small}>Ambient °C</Text><NumCell value={d.ambientT} onChange={(v) => set('ambientT', v)} /><Text style={s.small}>%RH</Text><NumCell value={d.ambientRH} onChange={(v) => set('ambientRH', v)} /></Row>
-    </>;
+    case 'calibration': {
+      const mode = d.mode || tpl.limits?.mode || 'single';
+      const txt = (k, ph, w = 110) => <TextInput style={[s.cell, { width: w }]} placeholder={ph} value={d[k] ?? ''} onChangeText={(v) => set(k, v)} />;
+      const errTxt = (p) => <Text style={{ color: p?.pass ? C.ok : C.bad, fontWeight: '700' }}>{p ? `${p.error ?? ''} ${p.pass ? '✔' : '✖'}` : ''}</Text>;
+      return <>
+        <View style={[s.row, { gap: 6, flexWrap: 'wrap' }]}>{[['single', 'UUC / Std'], ['updown', 'Asc + Desc (gauge)'], ['switch', 'Set / Reset (switch)']].map(([m, t]) => <Chip key={m} t={t} on={mode === m} onPress={() => set('mode', m)} />)}</View>
+        <Row><Text style={s.small}>Unit</Text>{txt('unit', tpl.limits?.unit || '°C / bar', 70)}<Text style={s.small}>Type</Text>{['Digital', 'Analog'].map((t) => <Chip key={t} t={t} on={d.instType === t} onPress={() => set('instType', t)} />)}</Row>
+        <Row><Text style={s.small}>Full scale</Text><NumCell value={d.fullScale} onChange={(v) => set('fullScale', v)} /><Text style={s.small}>Acc. % FS</Text><NumCell value={d.accuracyPct} onChange={(v) => set('accuracyPct', v)} /></Row>
+        <Row><Text style={s.small}>or ± tolerance</Text><NumCell value={d.toleranceAbs} onChange={(v) => set('toleranceAbs', v)} /><Text style={s.small}>→ ±{res.tolerance}</Text></Row>
+        <Row><Text style={s.small}>Equipment</Text>{txt('equipment', 'BOD Incubator')}{txt('equipmentId', 'Equip. ID', 90)}</Row>
+        {mode === 'switch' ? <>
+          <Row><L t="Set" w={58} /><L t="Reset" w={58} /><L t="±Error" w={60} /></Row>
+          {(d.points || []).map((p, i) => <Row key={i}><NumCell value={p.set} onChange={(v) => setRow('points', i, 'set', v)} /><NumCell value={p.reset} onChange={(v) => setRow('points', i, 'reset', v)} /><Text style={s.small}>{res.points?.[i]?.error ?? ''}</Text></Row>)}
+        </> : mode === 'updown' ? <>
+          <Row><L t="UUC ↑" w={56} /><L t="Std ↑" w={56} /><L t="UUC ↓" w={56} /><L t="Std ↓" w={56} /><L t="Err" w={50} /></Row>
+          {(d.points || []).map((p, i) => <Row key={i}><NumCell value={p.up} onChange={(v) => setRow('points', i, 'up', v)} /><NumCell value={p.std} onChange={(v) => setRow('points', i, 'std', v)} /><NumCell value={p.down} onChange={(v) => setRow('points', i, 'down', v)} /><NumCell value={p.stdDown} onChange={(v) => setRow('points', i, 'stdDown', v)} />{errTxt(res.points?.[i])}</Row>)}
+        </> : <>
+          <Row><L t="UUC" w={58} /><L t="Standard" w={64} /><L t="±Error" w={60} /></Row>
+          {(d.points || []).map((p, i) => <Row key={i}><NumCell value={p.up} onChange={(v) => setRow('points', i, 'up', v)} /><NumCell value={p.std} onChange={(v) => setRow('points', i, 'std', v)} />{errTxt(res.points?.[i])}</Row>)}
+        </>}
+        <Btn small kind="light" title={(d.points || []).length || mode === 'switch' ? '+ Point' : '+ 5 points (0–100 %)'} onPress={() => { if (mode === 'switch' || (d.points || []).length) return set('points', [...(d.points || []), {}]); const fs = Number(d.fullScale) || 0, ks = [0, 0.25, 0.5, 0.75, 1]; set('points', ks.map((k, i) => (mode === 'updown' ? { up: Math.round(fs * k * 100) / 100, down: Math.round(fs * ks[4 - i] * 100) / 100 } : { up: Math.round(fs * k * 100) / 100 }))); }} />
+        <Text style={s.label}>Result</Text>
+        <View style={[s.row, { gap: 6 }]}>{['Pass', 'Adjusted', 'Fail'].map((o) => <Chip key={o} t={o === 'Adjusted' ? 'Adjusted → re-cal' : o === 'Fail' ? 'Fail – replace' : o} on={d.outcome === o} onPress={() => set('outcome', d.outcome === o ? '' : o)} />)}</View>
+        <Row><Text style={s.small}>Ambient °C</Text><NumCell value={d.ambientT} onChange={(v) => set('ambientT', v)} /><Text style={s.small}>%RH</Text><NumCell value={d.ambientRH} onChange={(v) => set('ambientRH', v)} /></Row>
+      </>;
+    }
     case 'checks': return (d.checks || []).map((c, i) => <Row key={i}><Text style={[s.txt, { flex: 1 }]}>{c.param}</Text><NumCell width={90} value={c.value} onChange={(v) => setRow('checks', i, 'value', v)} /><Text style={s.small}>{c.op} {c.limit}</Text><Text style={{ color: res.checks?.[i]?.pass ? C.ok : C.bad }}>{res.checks?.[i]?.pass ? '✔' : '✖'}</Text></Row>);
     case 'recovery': return <Row><Text style={s.txt}>Recovery time to 1/100 (min)</Text><NumCell value={d.minutes} onChange={(v) => set('minutes', v)} /><Text style={s.small}>{res.limit}</Text></Row>;
     case 'dp': return <>{(d.pairs || []).map((p, i) => <Row key={i}><TextInput style={[s.cell, { width: 100 }]} value={p.from || ''} onChangeText={(v) => setRow('pairs', i, 'from', v)} /><Text>→</Text><TextInput style={[s.cell, { width: 100 }]} value={p.to || ''} onChangeText={(v) => setRow('pairs', i, 'to', v)} /><NumCell value={p.pa} onChange={(v) => setRow('pairs', i, 'pa', v)} /><Text style={s.small}>Pa</Text></Row>)}<Btn small kind="light" title="+ Room pair" onPress={() => add('pairs', {})} /></>;
