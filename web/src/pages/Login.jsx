@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { auth, post } from '../api';
-import { useApp } from '../ui';
+import { useApp, PwInput } from '../ui';
 
 export default function Login({ onLogin, portal }) {
   const { toast } = useApp();
@@ -45,7 +45,7 @@ export default function Login({ onLogin, portal }) {
           <p className="muted" style={{ marginTop: -4 }}>{portal ? 'Use the login given by Ennovius' : 'Use your company login'}</p>
           {!portal && <label className="f" style={{ marginBottom: 10 }}><span>Login as</span><select className="in" disabled><option>Staff (Admin / Sales / Ops / QA / Accounts)</option></select></label>}
           <label className="f" style={{ marginBottom: 10 }}><span>{otpMode ? 'Mobile number' : 'Email or mobile'}</span><input className="in" value={id} onChange={(e) => setId(e.target.value)} autoFocus required /></label>
-          {!otpMode && <label className="f" style={{ marginBottom: 10 }}><span>Password</span><input className="in" type="password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>}
+          {!otpMode && <label className="f" style={{ marginBottom: 10 }}><span>Password</span><PwInput value={pw} onChange={setPw} required autoComplete="current-password" /></label>}
           {otpMode && otpSent && <label className="f" style={{ marginBottom: 10 }}><span>OTP</span><input className="in" value={otp} onChange={(e) => setOtp(e.target.value)} required /></label>}
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
             <label className="small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember me</label>

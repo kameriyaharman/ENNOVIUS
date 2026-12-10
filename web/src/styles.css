@@ -112,3 +112,8 @@ label.f { display: block; } label.f > span { display: block; font-size: 11.5px; 
 .sig { border: 1px dashed #aab; border-radius: 8px; height: 140px; background: #fafbfd; touch-action: none; }
 hr.sep { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .print-only { display: none; }
+/* password show / hide */
+.pw-wrap { position: relative; display: block; width: 100%; }
+.pw-wrap .in { width: 100%; padding-right: 38px; }
+.pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: 0; padding: 4px; cursor: pointer; color: #6b7280; display: flex; align-items: center; }
+.pw-eye:hover { color: #111827; }

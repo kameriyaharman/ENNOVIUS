@@ -32,6 +32,12 @@ export default function Login({ onLogin }) {
   );
 }
 function PasswordInput({ value, onChange }) {
-  const { TextInput } = require('react-native');
-  return <TextInput style={s.input} value={value} onChangeText={onChange} secureTextEntry autoCapitalize="none" />;
+  const { TextInput, Pressable } = require('react-native');
+  const [show, setShow] = useState(false);
+  return <View style={{ justifyContent: 'center' }}>
+    <TextInput style={[s.input, { paddingRight: 64 }]} value={value} onChangeText={onChange} secureTextEntry={!show} autoCapitalize="none" autoCorrect={false} />
+    <Pressable onPress={() => setShow(!show)} hitSlop={10} style={{ position: 'absolute', right: 12, paddingVertical: 6 }} accessibilityLabel={show ? 'Hide password' : 'Show password'}>
+      <Text style={{ color: C.teal, fontWeight: '700' }}>{show ? 'Hide' : 'Show'}</Text>
+    </Pressable>
+  </View>;
 }
