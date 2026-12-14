@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { fileUrl, openFile, post, put } from '../api';
+import { fileUrl, get, openFile, post, put } from '../api';
 import { Badge, Btn, Card, Chips, F, Modal, Page, Table, dt, inr, isoDate, useApp, useFetch, useForm } from '../ui';
 
 export function Invoices() {
@@ -8,12 +8,14 @@ export function Invoices() {
   const [sp] = useSearchParams();
   const { user } = useApp();
   const [st, setSt] = useState(sp.get('status') || 'All');
+  const [creating, setCreating] = useState(false);
   const { data } = useFetch('/invoices');
   const rows = (data || []).filter((i) => st === 'All' || st.split(',').includes(i.status));
   return (
-    <Page title="Invoices" crumb="Accounts › Invoices — bill only what QA has approved" actions={['admin', 'accounts'].includes(user.role) && <><a className="btn" href={fileUrl('/export/invoices')}>Export (Tally / Excel)</a><a className="btn" href={fileUrl('/export/payments')}>Export receipts</a></>}>
+    <Page title="Invoices" crumb="Accounts › Invoices — bill only what QA has approved" actions={['admin', 'accounts'].includes(user.role) && <><Btn cls="pri" onClick={() => setCreating(true)}>+ Create invoice</Btn><a className="btn" href={fileUrl('/export/invoices')}>Export (Tally / Excel)</a><a className="btn" href={fileUrl('/export/payments')}>Export receipts</a></>}>
       <Chips options={['All', 'Draft', 'Issued', 'Part Paid', 'Overdue', 'Paid', 'Issued,Part Paid,Overdue']} value={st} onChange={setSt} />
       <div style={{ height: 10 }} />
+      {creating && <NewInvoice onClose={() => setCreating(false)} onDone={(inv) => nav(`/invoices/${inv._id}`)} />}
       <Card flush><Table rows={data ? rows : null} onRow={(i) => nav(`/invoices/${i._id}`)} cols={[{ h: 'Invoice', r: (i) => <b>{i.number}</b> }, { h: 'Date', r: (i) => dt(i.date) }, { h: 'Client', r: (i) => i.client?.name }, { h: 'WO', r: (i) => i.workOrder?.number }, { h: 'Certs', r: (i) => i.certificates?.length, num: true }, { h: 'Taxable', r: (i) => inr(i.taxable), num: true }, { h: 'Total', r: (i) => inr(i.total), num: true }, { h: 'Balance', r: (i) => inr(i.balance), num: true }, { h: 'Due', r: (i) => dt(i.dueDate) }, { h: 'Status', r: (i) => <Badge s={i.status} /> }]} /></Card>
     </Page>
   );
@@ -84,4 +86,58 @@ export function Payments() {
       <Card flush><Table rows={data} cols={[{ h: 'Date', r: (p) => dt(p.date) }, { h: 'Client', r: (p) => p.client?.name }, { h: 'Invoice', r: (p) => p.invoice?.number || (p.advance ? 'Advance (unadjusted)' : '—') }, { h: 'Mode', k: 'mode' }, { h: 'Ref.', k: 'ref' }, { h: 'Amount', r: (p) => inr(p.amount), num: true }, { h: 'TDS', r: (p) => inr(p.tds), num: true }]} /></Card>
     </Page>
   );
+}
+
+// Manual invoice: any client, optional work order, free line items (or pick from the rate card). Saved as Draft → review → Issue.
+function NewInvoice({ onClose, onDone }) {
+  const { meta, toast } = useApp();
+  const { data: clients } = useFetch('/clients');
+  const [f, setF] = useState({ client: '', workOrder: '', poRef: '', placeOfSupply: '', items: [{ description: '', qty: 1, rate: 0 }] });
+  const [wos, setWos] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const client = (clients || []).find((c) => c._id === f.client);
+  const pickClient = async (id) => {
+    const c = (clients || []).find((x) => x._id === id);
+    setF({ ...f, client: id, workOrder: '', placeOfSupply: c?.state || c?.sites?.[0]?.state || 'Maharashtra' });
+    try { setWos(id ? await get(`/workorders?client=${id}`) : []); } catch { setWos([]); }
+  };
+  const setItem = (i, k, v) => { const it = f.items.map((x) => ({ ...x })); it[i][k] = v; setF({ ...f, items: it }); };
+  const taxable = f.items.reduce((s, i) => s + Math.round((Number(i.qty) || 0) * (Number(i.rate) || 0)), 0);
+  const same = (f.placeOfSupply || '').toLowerCase() === 'maharashtra';
+  const tax = Math.round(taxable * 0.18);
+  const ok = f.client && f.items.some((i) => i.description && Number(i.qty) > 0 && Number(i.rate) > 0);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const items = f.items.filter((i) => i.description).map((i) => ({ description: i.description, qty: Number(i.qty) || 0, rate: Number(i.rate) || 0 }));
+      const inv = await post('/invoices', { client: f.client, workOrder: f.workOrder || undefined, poRef: f.poRef, placeOfSupply: f.placeOfSupply, items });
+      toast('Draft invoice created — check and click Issue invoice'); onDone(inv);
+    } finally { setBusy(false); }
+  };
+  return <Modal title="Create invoice" wide onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><Btn cls="pri" disabled={!ok || busy} onClick={save}>Create draft</Btn></>}>
+    <div className="form" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+      <F label="Client" type="select" required v={f.client} set={pickClient} options={(clients || []).map((c) => [c._id, c.name])} />
+      <F label="Against work order (optional)" type="select" v={f.workOrder} set={(v) => setF({ ...f, workOrder: v, poRef: f.poRef || (wos.find((w) => w._id === v)?.poRef || '') })} options={(wos || []).map((w) => [w._id, `${w.number}${w.status ? ` · ${w.status}` : ''}`])} />
+      <F label="Place of supply (state)" v={f.placeOfSupply} set={(v) => setF({ ...f, placeOfSupply: v })} placeholder="Maharashtra" />
+      <F label="PO reference" v={f.poRef} set={(v) => setF({ ...f, poRef: v })} />
+    </div>
+    {client?.gstin && <div className="small muted" style={{ marginTop: 4 }}>Bill to GSTIN: {client.gstin}</div>}
+    <div className="row" style={{ justifyContent: 'space-between', marginTop: 14 }}><b>Items</b>
+      <select className="in sm" style={{ width: 320 }} value="" onChange={(e) => { const r = (meta?.rateCard || [])[e.target.value]; if (!r) return; const it = f.items.filter((x) => x.description || Number(x.rate)); setF({ ...f, items: [...it, { description: `${r.service} – ${r.description}`, qty: 1, rate: r.rate }] }); }}>
+        <option value="">+ Add from rate card…</option>{(meta?.rateCard || []).map((r, i) => <option key={i} value={i}>{r.service} – {r.description} (₹{r.rate}/{r.unit})</option>)}
+      </select></div>
+    <table className="tbl" style={{ marginTop: 6 }}><thead><tr><th>#</th><th>Description</th><th className="num">Qty</th><th className="num">Rate (₹)</th><th className="num">Amount</th><th /></tr></thead><tbody>
+      {f.items.map((it, i) => <tr key={i}><td>{i + 1}</td>
+        <td><input className="in sm" style={{ width: '100%' }} placeholder="e.g. HVAC validation – OT 1 & 2" value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} /></td>
+        <td className="num"><input className="in sm" type="number" style={{ width: 70 }} value={it.qty} onChange={(e) => setItem(i, 'qty', e.target.value)} /></td>
+        <td className="num"><input className="in sm" type="number" style={{ width: 100 }} value={it.rate} onChange={(e) => setItem(i, 'rate', e.target.value)} /></td>
+        <td className="num">{inr(Math.round((Number(it.qty) || 0) * (Number(it.rate) || 0)))}</td>
+        <td>{f.items.length > 1 && <button className="btn sm ghost" onClick={() => setF({ ...f, items: f.items.filter((_, j) => j !== i) })}>✕</button>}</td></tr>)}
+    </tbody></table>
+    <button className="btn sm" style={{ marginTop: 6 }} onClick={() => setF({ ...f, items: [...f.items, { description: '', qty: 1, rate: 0 }] })}>+ Line</button>
+    <div style={{ marginTop: 12, marginLeft: 'auto', maxWidth: 280 }}>
+      {[['Taxable', taxable], ...(same ? [['CGST 9%', tax / 2], ['SGST 9%', tax / 2]] : [['IGST 18%', tax]]), ['Total', taxable + tax]].map(([k, v]) => <div key={k} className="row" style={{ justifyContent: 'space-between', margin: '4px 0' }}><span className={k === 'Total' ? 'bold' : ''}>{k}</span><span className={k === 'Total' ? 'bold' : ''}>{inr(v)}</span></div>)}
+      <div className="small muted">Saved as Draft. Invoice number is given when you click “Issue invoice”.</div>
+    </div>
+  </Modal>;
 }
