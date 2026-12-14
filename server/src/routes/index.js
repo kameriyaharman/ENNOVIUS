@@ -601,7 +601,12 @@ async function renderReport(out, cert, req, graphs) {
   const ris = await M.RefInstrument.find({ code: { $in: codes } }).lean();
   certs.forEach((c) => (c.instruments || []).forEach((i) => { const r = ris.find((x) => x.code === i.code); if (r) Object.assign(i, { make: i.make || r.make, model: i.model || r.model, serial: i.serial || r.serial, calDate: i.calDate || r.calDate, range: i.range || r.range, calCertNo: i.calCertNo || r.calCertNo, validTill: i.validTill || r.dueDate }); }));
   const job = cert.job ? await M.Job.findById(cert.job).lean() : null;
-  await reportPdf(out, { reportNo: cert.reportNo || cert.number, certs, assets, client, site: cert.site, job, testedBy: cert.testedBy, approvedBy: cert.approvedBy, graphs, baseUrl: baseUrl(req) });
+  const rev = Math.max(0, ...certs.map((c) => c.version || 0));
+  const label = `${cert.reportNo || cert.number}${rev ? ` (Rev. ${String(rev).padStart(2, '0')})` : ''}`;
+  if (rev) certs.forEach((c) => { c.reportNo = label; });
+  const head = certs[0] || cert;
+  cert = { ...cert, site: head.site, testedBy: head.testedBy, approvedBy: head.approvedBy };
+  await reportPdf(out, { reportNo: label, certs, assets, client, site: cert.site, job, testedBy: cert.testedBy, approvedBy: cert.approvedBy, graphs, baseUrl: baseUrl(req) });
 }
 api.get('/certificates/:id/pdf', can('certificates'), ah(async (req, res) => {
   const c = await M.Certificate.findOne({ _id: req.params.id, ...own(req) }).populate('client').lean();
@@ -646,6 +651,49 @@ api.get('/certificates-zip', can('certificates'), ah(async (req, res) => {
     await renderReport(s, c, req, req.query.graphs === '1');
   }
   zip.finalize();
+}));
+// ---- Edit a report (all tests under one report no.): readings, header details; reason mandatory, version +1, full audit trail
+api.get('/reports/:id/edit', roles('qa', 'admin'), ah(async (req, res) => {
+  const c = await M.Certificate.findById(req.params.id).lean();
+  if (!c) return res.status(404).json({ error: 'Report not found' });
+  const certs = c.reportNo ? await M.Certificate.find({ reportNo: c.reportNo, status: { $ne: 'Superseded' } }).lean() : [c];
+  const assets = await M.Asset.find({ _id: { $in: certs.map((x) => x.asset) } }).lean();
+  const client = await M.Client.findById(c.client).select('name').lean();
+  res.json({ reportNo: c.reportNo || c.number, client, certs: certs.map((x) => ({ ...x, assetDoc: assets.find((a) => String(a._id) === String(x.asset)) })) });
+}));
+api.post('/reports/:id/edit', roles('qa', 'admin'), ah(async (req, res) => {
+  const { reason, header = {}, items = [] } = req.body || {};
+  if (!String(reason || '').trim()) return res.status(400).json({ error: 'Reason for change is mandatory' });
+  const c0 = await M.Certificate.findById(req.params.id);
+  if (!c0) return res.status(404).json({ error: 'Report not found' });
+  const certs = c0.reportNo ? await M.Certificate.find({ reportNo: c0.reportNo, status: { $ne: 'Superseded' } }) : [c0];
+  const version = Math.max(0, ...certs.map((x) => x.version || 0)) + 1;
+  const changes = [];
+  for (const c of certs) {
+    const old = { site: c.site, reportGroup: c.reportGroup, testDate: c.testDate, nextDue: c.nextDue, testedBy: c.testedBy, approvedBy: c.approvedBy, observation: c.observation, pass: c.pass, data: c.reading?.data };
+    for (const k of ['site', 'reportGroup', 'testedBy', 'approvedBy']) if (header[k] !== undefined) c[k] = header[k];
+    for (const k of ['testDate', 'nextDue']) if (header[k]) c[k] = new Date(header[k]);
+    const it = items.find((x) => String(x.id) === String(c._id));
+    if (it) {
+      if (it.observation !== undefined) c.observation = it.observation;
+      if (it.data) {
+        const asset = await M.Asset.findById(c.asset).lean();
+        const ev = await A.evaluateReading({ template: c.template, data: it.data, test: c.test }, asset);
+        c.reading = { ...(c.reading || {}), data: ev.data, result: ev.result, calc: ev.result.calc };
+        c.pass = ev.pass; c.markModified('reading');
+      }
+      if (it.nextDue) c.nextDue = new Date(it.nextDue);
+    }
+    c.version = version; c.amendReason = reason; c.issueDate = new Date();
+    await c.save();
+    changes.push({ cert: c.number, old, new: { site: c.site, reportGroup: c.reportGroup, testDate: c.testDate, nextDue: c.nextDue, testedBy: c.testedBy, approvedBy: c.approvedBy, observation: c.observation, pass: c.pass } });
+    if (c.asset && c.nextDue) { // keep the asset's due date in step when this is its latest certificate for the test
+      const newer = await M.Certificate.exists({ asset: c.asset, template: c.template, _id: { $ne: c._id }, testDate: { $gt: c.testDate }, status: { $ne: 'Superseded' } });
+      if (!newer) await M.Asset.updateOne({ _id: c.asset }, { nextDue: c.nextDue });
+    }
+  }
+  await log(req, `Edited report ${c0.reportNo || c0.number} → Rev. ${String(version).padStart(2, '0')}`, 'Certificate', c0._id, { reason, changes });
+  res.json({ ok: true, version, certs: certs.length });
 }));
 api.post('/certificates/:id/amend', roles('qa', 'admin'), ah(async (req, res) => {
   if (!req.body.reason) return res.status(400).json({ error: 'Reason is mandatory' });
