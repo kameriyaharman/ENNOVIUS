@@ -19,6 +19,7 @@ import Due from './pages/Due';
 import { Invoices, InvoiceDetail, Payments } from './pages/Invoices';
 import AMC from './pages/AMC';
 import Expenses from './pages/Expenses';
+import { Ledger, PartyLedger, Proformas, ProformaDetail, PurchaseOrders, PurchaseOrderDetail } from './pages/Accounts';
 import Documents from './pages/Documents';
 import Users from './pages/Users';
 import Settings from './pages/Settings';
@@ -34,17 +35,17 @@ const MENU = {
     ['SALES', [['/leads', 'Leads & Enquiries', 'leads'], ['/surveys', 'Site Surveys'], ['/quotations', 'Quotations', 'quotes'], ['/clients', 'Clients'], ['/amc', 'AMC / Contracts']]],
     ['OPERATIONS', [['/workorders', 'Work Orders', 'wo'], ['/schedule', 'Schedule / Calendar'], ['/jobs', 'Jobs (Field)'], ['/assets', 'Client Assets']]],
     ['QUALITY', [['/qa', 'QA Review', 'qa'], ['/certificates', 'Certificates & Reports'], ['/refinstruments', 'Reference Instruments', 'ref'], ['/due', 'Due Reminders', 'due']]],
-    ['ACCOUNTS', [['/invoices', 'Invoices', 'bill'], ['/payments', 'Payments'], ['/expenses', 'Expenses & Claims', 'claims']]],
+    ['ACCOUNTS', [['/invoices', 'Invoices', 'bill'], ['/proformas', 'Proforma Invoices'], ['/payments', 'Payments'], ['/ledger', 'Party Ledger & Statements'], ['/purchaseorders', 'Purchase Orders'], ['/expenses', 'Expenses & Claims', 'claims']]],
     ['ADMIN', [['/documents', 'Documents / SOP'], ['/requests', 'Client Requests', 'req'], ['/analytics', 'Analytics'], ['/users', 'Users & Roles'], ['/activity', 'Activity Log'], ['/settings', 'Settings']]],
   ],
   sales: [
     ['MAIN', [['/', 'Dashboard']]],
-    ['SALES', [['/leads', 'Leads & Enquiries', 'leads'], ['/leads?follow=1', 'Follow-ups', 'follow'], ['/surveys', 'Site Surveys'], ['/quotations', 'Quotations', 'quotes'], ['/clients', 'Clients'], ['/amc', 'AMC / Contracts'], ['/due', 'Due Reminders', 'due'], ['/requests', 'Client Requests', 'req']]],
+    ['SALES', [['/leads', 'Leads & Enquiries', 'leads'], ['/leads?follow=1', 'Follow-ups', 'follow'], ['/surveys', 'Site Surveys'], ['/quotations', 'Quotations', 'quotes'], ['/proformas', 'Proforma Invoices'], ['/clients', 'Clients'], ['/amc', 'AMC / Contracts'], ['/due', 'Due Reminders', 'due'], ['/requests', 'Client Requests', 'req']]],
     ['REPORTS', [['/analytics', 'Sales Report']]],
   ],
   ops: [
     ['MAIN', [['/', 'Dashboard']]],
-    ['OPERATIONS', [['/workorders', 'Work Orders', 'wo'], ['/schedule', 'Schedule / Calendar'], ['/jobs', 'Jobs (Field)'], ['/assets', 'Client Assets'], ['/users', 'Engineers'], ['/refinstruments', 'Reference Instruments', 'ref'], ['/due', 'Due Reminders', 'due'], ['/expenses', 'Engineer Claims', 'claims'], ['/requests', 'Client Requests', 'req'], ['/documents', 'Documents / SOP']]],
+    ['OPERATIONS', [['/workorders', 'Work Orders', 'wo'], ['/schedule', 'Schedule / Calendar'], ['/jobs', 'Jobs (Field)'], ['/assets', 'Client Assets'], ['/users', 'Engineers'], ['/refinstruments', 'Reference Instruments', 'ref'], ['/due', 'Due Reminders', 'due'], ['/expenses', 'Engineer Claims', 'claims'], ['/purchaseorders', 'Purchase Orders'], ['/requests', 'Client Requests', 'req'], ['/documents', 'Documents / SOP']]],
   ],
   qa: [
     ['MAIN', [['/', 'Dashboard']]],
@@ -52,7 +53,7 @@ const MENU = {
   ],
   accounts: [
     ['MAIN', [['/', 'Dashboard']]],
-    ['ACCOUNTS', [['/invoices', 'Invoices', 'bill'], ['/payments', 'Payments'], ['/invoices?status=Issued,Part Paid,Overdue', 'Outstanding'], ['/expenses', 'Expenses & Claims', 'claims'], ['/clients', 'Clients']]],
+    ['ACCOUNTS', [['/invoices', 'Invoices', 'bill'], ['/proformas', 'Proforma Invoices'], ['/payments', 'Payments'], ['/invoices?status=Issued,Part Paid,Overdue', 'Outstanding'], ['/ledger', 'Party Ledger & Statements'], ['/purchaseorders', 'Purchase Orders'], ['/expenses', 'Expenses & Claims', 'claims'], ['/clients', 'Clients']]],
     ['REPORTS', [['/analytics', 'GST & P&L']]],
   ],
 };
@@ -161,6 +162,12 @@ export default function App() {
           <Route path="/payments" element={<Payments />} />
           <Route path="/amc" element={<AMC />} />
           <Route path="/expenses" element={<Expenses />} />
+          <Route path="/proformas" element={<Proformas />} />
+          <Route path="/proformas/:id" element={<ProformaDetail />} />
+          <Route path="/purchaseorders" element={<PurchaseOrders />} />
+          <Route path="/purchaseorders/:id" element={<PurchaseOrderDetail />} />
+          <Route path="/ledger" element={<Ledger />} />
+          <Route path="/ledger/:id" element={<PartyLedger />} />
           <Route path="/documents" element={<Documents />} />
           <Route path="/requests" element={<Requests />} />
           <Route path="/users" element={<Users />} />

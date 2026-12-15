@@ -54,15 +54,17 @@ function Templates({ v, setV, save }) {
   const up = (k, x) => { const a = [...v.templates]; a[i] = { ...t, [k]: x }; setV({ ...v, templates: a }); };
   return (
     <div className="grid g12">
-      <Card flush title="Test templates"><Table dense rows={v.templates} onRow={(r) => setI(v.templates.indexOf(r))} cols={[{ h: 'Template', r: (r) => <b>{r.code}</b> }, { h: 'Name', k: 'name' }, { h: 'Validity', r: (r) => `${r.validityMonths} M` }]} /></Card>
+      <Card flush title="Test templates" actions={<span className="row"><button className="btn sm" onClick={() => { if (!t) return; const code = window.prompt('New template code (e.g. HV-VEL-2)', `${t.code}-2`); if (!code) return; if (v.templates.some((x) => x.code === code)) return alert('Code already exists'); setV({ ...v, templates: [...v.templates, { ...JSON.parse(JSON.stringify(t)), code, name: `${t.name} (copy)` }] }); setI(v.templates.length); }}>Duplicate selected</button>
+        <button className="btn sm pri" onClick={() => { const code = window.prompt('New template code (short, unique — e.g. CAL-FL-01)'); if (!code) return; if (v.templates.some((x) => x.code === code)) return alert('Code already exists'); setV({ ...v, templates: [...v.templates, { code, name: 'New test', service: '', calc: 'checks', standard: '', validityMonths: 12, prefix: code.split('-')[0], limits: {} }] }); setI(v.templates.length); }}>+ New template</button></span>}><Table dense rows={v.templates} onRow={(r) => setI(v.templates.indexOf(r))} cols={[{ h: 'Template', r: (r) => <b>{r.code}</b> }, { h: 'Name', k: 'name' }, { h: 'Validity', r: (r) => `${r.validityMonths} M` }]} /></Card>
       {t && <Card title={`Edit template — ${t.code}`} actions={<Btn cls="sm pri" onClick={save}>Save templates</Btn>}>
         <div className="form">
           <F label="Template name" v={t.name} set={(x) => up('name', x)} /><F label="Service" v={t.service} set={(x) => up('service', x)} />
           <F label="Standard" v={t.standard} set={(x) => up('standard', x)} /><F label="Validity (months)" type="number" v={t.validityMonths} set={(x) => up('validityMonths', x)} />
-          <F label="Certificate prefix" v={t.prefix} set={(x) => up('prefix', x)} /><F label="Calculation engine" v={t.calc} disabled />
+          <F label="Certificate prefix" v={t.prefix} set={(x) => up('prefix', x)} />
+          <F label="Calculation engine / report layout" type="select" v={t.calc} set={(x) => up('calc', x)} options={[['velocity', 'Air velocity & ACPH'], ['pao', 'Filter leak (PAO)'], ['nvpc', 'Particle count (ISO 14644)'], ['recovery', 'Recovery'], ['dp', 'Differential pressure'], ['luxsound', 'Lux / sound'], ['calibration', 'Instrument calibration (UUC / Asc-Desc / Set-Reset)'], ['mapping', 'Temp & RH mapping / equipment / autoclave (F0)'], ['checks', 'Parameter checks (limits per parameter)'], ['checklist', 'Checklist (CSV / PLC, yes / no)']]} />
           <label className="f full"><span>Acceptance limits (JSON — e.g. maxLeak, acphMin, checks)</span><textarea className="in" rows={8} style={{ fontFamily: 'monospace', fontSize: 12 }} defaultValue={JSON.stringify(t.limits || {}, null, 2)} key={t.code} onBlur={(e) => { try { up('limits', JSON.parse(e.target.value)); } catch { alert('Invalid JSON'); } }} /></label>
         </div>
-        <p className="small muted">Limits shown are typical industry values; Ennovius QA must confirm final limits per their SOPs before go-live.</p>
+        <p className="small muted">New format = new template: pick the calculation engine that matches the test, set validity, prefix and limits, Save, then add it to a rate-card line (Settings › Rate card › Templates) so quotations / work orders create this test. The report is printed in the Ennovius layout of that engine. Limits shown are typical values; QA must confirm per SOP.</p>
       </Card>}
     </div>
   );

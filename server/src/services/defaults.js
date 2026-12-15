@@ -6,13 +6,13 @@ const company = {
   address: 'Gala No.28, Pilot Industrial Estate, Navghar, Vasai (E) – 401208',
   state: 'Maharashtra',
   gstin: '27AAJCE4896N1ZQ',
-  phone: '+91-9970406080',
+  phone: '+91-7499202971',
   email: 'info@ennovius.in',
   bank: 'Bank: — · A/c: — · IFSC: — (update in Settings)',
   website: 'ennovius.in',
 };
 
-const services = ['HVAC Validation', 'Equipment Validation', 'Instrument Calibration', 'Temp & RH Mapping', 'Compressed Air / N₂', 'Pure Steam Test', 'CSV / PLC Validation'];
+const services = ['HVAC Validation', 'Equipment Validation', 'Instrument Calibration', 'Temp & RH Mapping', 'Compressed Air / N₂', 'Pure Steam Test', 'CSV / PLC Validation', 'Material Supply', 'Other Services'];
 
 const templates = [
   { code: 'HV-VEL', name: 'Air velocity & ACPH', service: 'HVAC Validation', calc: 'velocity', standard: 'ISO 14644-3', validityMonths: 12, prefix: 'HV', limits: { velFpmMin: 72, velFpmMax: 108, velLabel: '90±20% ft/min', acphMin: { 'ISO 6': 30, 'ISO 7': 20, 'ISO 8': 20 } } },
@@ -68,6 +68,8 @@ const numbering = {
   workOrder: 'WO-{####}',
   job: 'JB-{YYMM}-{###}',
   invoice: 'ENV/INV/{FY}/{####}',
+  proforma: 'ENV/PI/{FY}/{####}',
+  purchaseOrder: 'ENV/PO/{FY}/{####}',
   certificate: 'ENV/{PREFIX}/{FY}/{####}',
   report: 'ESPL{###}{FY4}/{TAG}',
   calReport: 'IS{####}{FY4}/{TAG}',

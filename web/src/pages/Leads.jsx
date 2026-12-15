@@ -60,6 +60,7 @@ export function LeadForm({ lead, onClose, onSaved }) {
   const [f, s] = useForm(lead || { source: 'Call', services: [], nextFollowUp: new Date(Date.now() + 86400e3).toISOString() });
   const save = async () => {
     if (!f.company) return toast('Company name is required', true);
+    if ((f.services || []).includes('Other') && !f.otherService) return toast('Please write the other service', true);
     if (lead) await put(`/leads/${lead._id}`, f); else await post('/leads', f);
     toast('Lead saved'); onSaved();
   };
@@ -74,9 +75,14 @@ export function LeadForm({ lead, onClose, onSaved }) {
         <F label="GSTIN (for duplicate check)" v={f.gstin} set={s('gstin')} />
         <F label="Source" type="select" v={f.source} set={s('source')} options={SOURCES} />
         <F label="Assign to" type="select" v={f.assignedTo?._id || f.assignedTo} set={s('assignedTo')} options={(meta?.users || []).filter((u) => ['sales', 'admin'].includes(u.role)).map((u) => [u._id, u.name])} />
-        <label className="f full"><span>Service(s) needed</span><Chips multi options={meta?.services || []} value={f.services} onChange={s('services')} /></label>
+        <label className="f full"><span>Service(s) needed</span><Chips multi options={[...(meta?.services || []), 'Other']} value={f.services} onChange={s('services')} /></label>
+        {(f.services || []).includes('Other') && <F label="Other service (please specify) *" full v={f.otherService} set={s('otherService')} placeholder="e.g. Cleanroom fogging study, water system validation" />}
+        <label className="f"><span>Material supply required?</span><select className="in" value={f.materialSupply?.required ? 'yes' : 'no'} onChange={(e) => s('materialSupply')({ ...(f.materialSupply || {}), required: e.target.value === 'yes' })}><option value="no">No</option><option value="yes">Yes</option></select></label>
+        {f.materialSupply?.required ? <F label="Material details (item, size, qty)" v={f.materialSupply?.details} set={(v) => s('materialSupply')({ ...(f.materialSupply || {}), details: v })} placeholder="e.g. HEPA filter 610×610×150 – 4 nos" /> : <span />}
+        <F label="Other services / requirements" full v={f.otherServices} set={s('otherServices')} placeholder="Any other service, AMC, training, documents…" />
         <F label="Next follow-up" type="datetime-local" v={f.nextFollowUp ? new Date(new Date(f.nextFollowUp).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''} set={(v) => s('nextFollowUp')(new Date(v).toISOString())} />
-        <F label="Expected value (₹)" type="number" v={f.expectedValue} set={s('expectedValue')} />
+        <F label="Expected value" type="number" v={f.expectedValue} set={s('expectedValue')} />
+        <F label="Currency" type="select" v={f.currency || 'INR'} set={s('currency')} options={['INR', 'USD', 'EUR', 'GBP', 'AED']} />
         <F label="Notes (URS, layout, special needs)" type="textarea" full v={f.notes} set={s('notes')} />
       </div>
     </Modal>
@@ -110,9 +116,11 @@ function LeadDetail({ id, onClose, onChanged, nav, toast }) {
           <div className="form" style={{ marginBottom: 12 }}>
             <div><div className="small muted">Contact</div><b>{l.contact}</b> · {l.mobile}<div>{l.email}</div></div>
             <div><div className="small muted">City</div>{l.city || '—'}</div>
-            <div><div className="small muted">Services</div>{l.services?.join(', ') || '—'}</div>
+            <div><div className="small muted">Services</div>{(l.services || []).map((x) => (x === 'Other' && l.otherService ? `Other: ${l.otherService}` : x)).join(', ') || '—'}</div>
+            {l.materialSupply?.required && <div><div className="small muted">Material supply</div>{l.materialSupply.details || 'Yes'}</div>}
+            {l.otherServices && <div><div className="small muted">Other services</div>{l.otherServices}</div>}
             <div><div className="small muted">Source · Assigned</div>{l.source} · {l.assignedTo?.name || '—'}</div>
-            <div><div className="small muted">Expected value</div>{inr(l.expectedValue)}</div>
+            <div><div className="small muted">Expected value</div>{(l.currency || 'INR') === 'INR' ? inr(l.expectedValue) : `${l.currency} ${Number(l.expectedValue || 0).toLocaleString('en-US')}`}</div>
             <div><div className="small muted">Next follow-up</div>{dtt(l.nextFollowUp)}</div>
             {l.renewalOf && <div className="full alert info">Renewal: {l.renewalOf.service} at {l.renewalOf.site} · {l.renewalOf.assets?.length} items · earliest due {dt(l.renewalOf.earliestDue)} · last value {inr(l.renewalOf.lastValue)}</div>}
             {l.notes && <div className="full"><div className="small muted">Notes</div>{l.notes}</div>}

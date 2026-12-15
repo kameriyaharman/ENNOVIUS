@@ -14,7 +14,9 @@ async function computeQuote(q) {
   }
   const site = client?.sites?.find((s) => s.name === q.site);
   const taxable = sub + (Number(q.travel) || 0);
-  const g = await gst(taxable, site?.state || client?.state);
+  // foreign-currency / export quotes: no GST (export of services under LUT) unless the quote says otherwise
+  const noGst = q.noGst ?? (q.currency && q.currency !== 'INR');
+  const g = noGst ? { cgst: 0, sgst: 0, igst: 0, total: taxable } : await gst(taxable, site?.state || client?.state);
   Object.assign(q, { subTotal: sub, taxable, ...g, maxDisc });
   return q;
 }

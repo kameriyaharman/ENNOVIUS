@@ -28,6 +28,8 @@ export function InvoiceDetail() {
   const { data: pays, reload: reloadPays } = useFetch(`/payments?invoice=${id}`);
   const [pay, setPay] = useState(false);
   const [cn, setCn] = useState(false);
+  const [rev, setRev] = useState(false);
+  const [revReason, setRevReason] = useState('');
   if (!inv) return <div className="empty">Loading…</div>;
   const acc = ['admin', 'accounts'].includes(user.role);
   const draft = inv.status === 'Draft';
@@ -38,13 +40,18 @@ export function InvoiceDetail() {
       <button className="btn" onClick={() => openFile(`/invoices/${inv._id}/pdf`)}>Preview PDF</button>
       {acc && draft && <Btn onClick={async () => { await put(`/invoices/${inv._id}`, { items: inv.items, placeOfSupply: inv.placeOfSupply, poRef: inv.poRef }); toast('Saved'); reload(); }}>Save draft</Btn>}
       {acc && draft && <Btn cls="pri" onClick={async () => { await put(`/invoices/${inv._id}`, { items: inv.items, placeOfSupply: inv.placeOfSupply, poRef: inv.poRef }); const d = await post(`/invoices/${inv._id}/issue`); toast(`Issued ${d.number} — locked`); reload(); reloadPays(); }}>Issue invoice</Btn>}
+      {acc && !draft && inv.status !== 'Cancelled' && <button className="btn" onClick={() => setRev(true)}>Revise invoice</button>}
       {acc && !draft && <Btn cls="teal" onClick={async () => { const r = await post(`/invoices/${inv._id}/remind`); if (r.whatsappLink) window.open(r.whatsappLink, '_blank'); }}>Send WhatsApp</Btn>}
       {acc && !draft && <Btn onClick={async () => { await post('/certificates/send', { ids: inv.certificates, channel: 'email' }); toast('Emailed with certificates'); }}>Email with certificates</Btn>}
       <button className="btn" onClick={() => toast('E-invoice (IRN) is optional for services — connect your GSP in Settings › Integrations when turnover requires it.')}>E-invoice (IRN)</button></>}>
       <div className="grid g21">
         <div className="grid">
+          {inv.revision > 0 && <div className="alert info">Revised invoice — Rev. {inv.revision}: {inv.revisionReason}{draft ? ' · edit the lines below and click “Issue invoice” to re-issue with the same number.' : ''}</div>}
+          <Card title="Bill to"><div className="bold" style={{ fontSize: 15 }}>{inv.client?.billingName || inv.client?.name}</div>
+            <div className="small">{(inv.client?.billingAddress || inv.client?.sites?.find((x) => x.name === inv.site)?.address || inv.client?.sites?.[0]?.address || '') || <span className="muted">No billing address — add it in Clients › Edit › Billing address</span>}</div>
+            <div className="small muted">{[inv.client?.state && `State: ${inv.client.state}`, inv.client?.gstin && `GSTIN: ${inv.client.gstin}`, inv.client?.pan && `PAN: ${inv.client.pan}`].filter(Boolean).join(' · ')}</div></Card>
           <Card><div className="form" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-            <F label="Invoice no." v={inv.number} disabled /><F label="Date" v={dt(inv.date)} disabled /><F label="Client" v={inv.client?.name} disabled />
+            <F label="Invoice no."  v={inv.number} disabled /><F label="Date" v={dt(inv.date)} disabled /><F label="Client" v={inv.client?.name} disabled />
             <F label="Bill to GSTIN" v={inv.client?.gstin} disabled /><F label="Place of supply" v={inv.placeOfSupply} set={(v) => setData({ ...inv, placeOfSupply: v })} disabled={!draft} /><F label="Against" v={`${inv.workOrder?.number || ''} · PO ${inv.poRef || ''}`} disabled />
             <F label="Due date" v={dt(inv.dueDate)} disabled /><F label="SAC code" v={inv.sac} disabled /><F label="Certificates" v={`${inv.certificates?.length || 0} (auto attached)`} disabled />
           </div></Card>
@@ -63,6 +70,9 @@ export function InvoiceDetail() {
         </Card>
       </div>
       {pay && <PayModal inv={inv} onClose={() => setPay(false)} onDone={() => { setPay(false); reload(); reloadPays(); }} />}
+      {rev && <Modal title={`Revise invoice ${inv.number}`} onClose={() => setRev(false)} footer={<><button className="btn" onClick={() => setRev(false)}>Cancel</button><Btn cls="pri" disabled={!revReason.trim()} onClick={async () => { await post(`/invoices/${inv._id}/revise`, { reason: revReason }); toast('Invoice opened for revision — edit and Issue again'); setRev(false); setRevReason(''); reload(); }}>Open for revision</Btn></>}>
+        <p className="small">The invoice keeps the same number and is printed as <b>Rev. {(inv.revision || 0) + 1}</b> (“Tax invoice (revised)”). The current version is saved in history; payments already received stay linked.</p>
+        <div className="form"><F full required label="Reason for revision" v={revReason} set={setRevReason} placeholder="e.g. Rate corrected as per client PO" /></div></Modal>}
       {cn && <CNModal inv={inv} onClose={() => setCn(false)} onDone={() => { setCn(false); reload(); }} />}
     </Page>
   );

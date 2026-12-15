@@ -45,6 +45,10 @@ const LeadSchema = new Schema({
   assignedTo: { type: Id, ref: 'User' },
   nextFollowUp: Date,
   expectedValue: Number,
+  currency: { type: String, default: 'INR' },
+  otherService: String,                              // when "Other" is ticked in Service needed
+  materialSupply: { required: Boolean, details: String }, // material to be supplied (filters, gauges…)
+  otherServices: String,
   stage: { type: String, enum: ['New', 'Contacted', 'Survey', 'Quoted', 'Won', 'Lost'], default: 'New' },
   lostReason: String,
   notes: String,
@@ -113,6 +117,8 @@ const QuotationSchema = new Schema({
   kindAttn: String,
   items: [QItemSchema],
   travel: { type: Number, default: 0 },
+  currency: { type: String, default: 'INR' },
+  noGst: Boolean,
   terms: [String],
   subTotal: Number, taxable: Number, cgst: Number, sgst: Number, igst: Number, total: Number,
   maxDisc: Number,
@@ -216,6 +222,7 @@ const JobSchema = new Schema({
   engineers: [{ type: Id, ref: 'User' }],
   kit: { type: Id, ref: 'Kit' },
   kits: [{ type: Id, ref: 'Kit' }],
+  instruments: [{ type: Id, ref: 'RefInstrument' }], // extra master instruments taken for this visit (besides the kit)
   dateFrom: Date, dateTo: Date,
   assets: [{ type: Id, ref: 'Asset' }],
   scopeNote: String,
@@ -274,6 +281,35 @@ const InvoiceSchema = new Schema({
   locked: { type: Boolean, default: false },
   remindersSent: [Number],
   creditNotes: [{ number: String, date: Date, amount: Number, reason: String }],
+  site: String, notes: String,
+  quotation: { type: Id, ref: 'Quotation' }, proforma: { type: Id, ref: 'Proforma' },
+  revision: { type: Number, default: 0 }, revisionReason: String, revisions: [Mixed], // revised invoice: same number, Rev. 1, 2…
+}, opts);
+
+// ---------- Proforma invoice (not a tax invoice; can be converted to a tax invoice) ----------
+const ProformaSchema = new Schema({
+  number: { type: String, index: true },
+  date: { type: Date, default: Date.now }, validTill: Date,
+  client: { type: Id, ref: 'Client' }, quotation: { type: Id, ref: 'Quotation' }, workOrder: { type: Id, ref: 'WorkOrder' },
+  poRef: String, placeOfSupply: String, site: String, sac: { type: String, default: '998346' },
+  items: [{ description: String, sac: String, qty: Number, rate: Number, amount: Number }],
+  taxable: Number, cgst: Number, sgst: Number, igst: Number, total: Number,
+  status: { type: String, enum: ['Draft', 'Issued', 'Converted', 'Cancelled'], default: 'Draft' },
+  notes: String, invoice: { type: Id, ref: 'Invoice' },
+}, opts);
+
+// ---------- Purchase order (Ennovius → vendor) ----------
+const PurchaseOrderSchema = new Schema({
+  number: { type: String, index: true },
+  date: { type: Date, default: Date.now }, deliveryDate: Date, deliverTo: String, reference: String,
+  vendor: { name: String, address: String, state: String, gstin: String, contact: String, mobile: String, email: String },
+  workOrder: { type: Id, ref: 'WorkOrder' },
+  items: [{ description: String, hsn: String, qty: Number, unit: String, rate: Number, amount: Number }],
+  gstRate: { type: Number, default: 18 },
+  taxable: Number, cgst: Number, sgst: Number, igst: Number, total: Number,
+  terms: [String], notes: String,
+  status: { type: String, enum: ['Draft', 'Issued', 'Received', 'Closed', 'Cancelled'], default: 'Draft' },
+  createdBy: { type: Id, ref: 'User' },
 }, opts);
 
 const PaymentSchema = new Schema({
@@ -364,6 +400,8 @@ module.exports = {
   Job: mongoose.model('Job', JobSchema),
   Certificate: mongoose.model('Certificate', CertificateSchema),
   Invoice: mongoose.model('Invoice', InvoiceSchema),
+  Proforma: mongoose.model('Proforma', ProformaSchema),
+  PurchaseOrder: mongoose.model('PurchaseOrder', PurchaseOrderSchema),
   Payment: mongoose.model('Payment', PaymentSchema),
   AMC: mongoose.model('AMC', AMCSchema),
   Expense: mongoose.model('Expense', ExpenseSchema),

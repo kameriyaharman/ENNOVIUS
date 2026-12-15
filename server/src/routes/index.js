@@ -4,7 +4,7 @@ const { PassThrough } = require('stream');
 const { ZipArchive } = require('archiver');
 const M = require('../models');
 const { authenticate, can, roles, login, requestOtp, verifyOtp, MATRIX } = require('../auth');
-const { getSetting, setSetting, nextNumber, log, notify, notifyRole, addMonths, daysBetween } = require('../services/core');
+const { getSetting, setSetting, nextNumber, log, notify, notifyRole, addMonths, daysBetween, gst } = require('../services/core');
 const A = require('../services/automation');
 const pdf = require('../services/pdf');
 const { reportPdf } = require('../services/report');
@@ -559,7 +559,7 @@ api.post('/jobs/bulk-approve', roles('qa', 'admin'), ah(async (req, res) => {
 }));
 api.use('/jobs', crud(M.Job, 'jobs', {
   search: ['number', 'site', 'service'], sort: { dateFrom: -1 },
-  populate: [{ path: 'client', select: 'name' }, { path: 'engineers', select: 'name' }, { path: 'kit', select: 'code' }, { path: 'kits', select: 'code' }, { path: 'workOrder', select: 'number scope' }, { path: 'readings.asset', select: 'tag name type isoClass area roomArea roomHeight' }, { path: 'assets', select: 'tag name type isoClass templates area' }],
+  populate: [{ path: 'client', select: 'name' }, { path: 'engineers', select: 'name' }, { path: 'kit', select: 'code name' }, { path: 'kits', select: 'code' }, { path: 'instruments', select: 'code name status dueDate' }, { path: 'workOrder', select: 'number scope' }, { path: 'readings.asset', select: 'tag name type isoClass area roomArea roomHeight' }, { path: 'assets', select: 'tag name type isoClass templates area' }],
   scope: (req) => (req.user.role === 'engineer' ? { engineers: req.user._id } : {}),
   noDiff: ['readings'],
   beforeCreate: async (b, req) => {
@@ -758,7 +758,7 @@ api.post('/portal/due/confirm', roles('client'), ah(async (req, res) => {
 
 // ======================= Invoices & payments =======================
 api.get('/invoices/:id/pdf', can('invoices'), ah(async (req, res) => {
-  const i = await M.Invoice.findOne({ _id: req.params.id, ...own(req) }).populate('client').populate('workOrder', 'number').lean();
+  const i = await M.Invoice.findOne({ _id: req.params.id, ...own(req) }).populate('client').populate('workOrder', 'number').populate('quotation', 'number').lean();
   if (!i) return res.status(404).end();
   await pdf.invoicePdf(res, i);
 }));
@@ -770,7 +770,8 @@ api.post('/invoices/:id/issue', roles('admin', 'accounts'), ah(async (req, res) 
   const inv = await M.Invoice.findById(req.params.id);
   if (inv.status !== 'Draft') return res.status(400).json({ error: 'Already issued' });
   const client = await M.Client.findById(inv.client).lean();
-  inv.number = await nextNumber('invoice'); inv.date = new Date(); inv.dueDate = new Date(Date.now() + (client.creditDays || 30) * 86400e3);
+  if (!inv.number || inv.number === 'DRAFT') inv.number = await nextNumber('invoice'); // revised invoice keeps its number
+  inv.date = new Date(); inv.dueDate = new Date(Date.now() + (client.creditDays || 30) * 86400e3);
   inv.status = 'Issued'; inv.locked = true;
   // adjust advances recorded on the quotation
   const wo = await M.WorkOrder.findById(inv.workOrder).lean();
@@ -780,6 +781,165 @@ api.post('/invoices/:id/issue', roles('admin', 'accounts'), ah(async (req, res) 
   await log(req, `Issued invoice ${inv.number}`, 'Invoice', inv._id);
   res.json(inv);
 }));
+// Revised invoice: unlock an issued invoice for correction. Same number, Rev. 1, 2…; old version kept; reason mandatory.
+api.post('/invoices/:id/revise', roles('admin', 'accounts'), ah(async (req, res) => {
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) return res.status(400).json({ error: 'Reason for revision is mandatory' });
+  const inv = await M.Invoice.findById(req.params.id);
+  if (!inv || inv.status === 'Draft' || inv.status === 'Cancelled') return res.status(400).json({ error: 'Only an issued invoice can be revised' });
+  const snap = inv.toObject(); delete snap.revisions;
+  inv.revisions.push({ ...snap, revisedAt: new Date(), revisedBy: req.user.name, reason });
+  inv.revision = (inv.revision || 0) + 1; inv.revisionReason = reason; inv.locked = false; inv.status = 'Draft';
+  await inv.save();
+  await log(req, `Revised invoice ${inv.number} → Rev. ${inv.revision}`, 'Invoice', inv._id, { reason });
+  res.json(inv);
+}));
+
+// ======================= Proforma invoices =======================
+async function recalcDoc(d, client, rate = 18) {
+  client = client || (d.client ? await M.Client.findById(d.client).lean() : null);
+  (d.items || []).forEach((i) => { i.amount = Math.round((Number(i.qty) || 0) * (Number(i.rate) || 0)); });
+  d.taxable = (d.items || []).reduce((t, i) => t + (i.amount || 0), 0);
+  if (rate === 18) Object.assign(d, await gst(d.taxable, d.placeOfSupply || client?.state));
+  return d;
+}
+api.get('/proformas/:id/pdf', can('proformas'), ah(async (req, res) => {
+  const p = await M.Proforma.findById(req.params.id).populate('client').populate('workOrder', 'number').populate('quotation', 'number').lean();
+  if (!p) return res.status(404).end();
+  await pdf.invoicePdf(res, p, { proforma: true });
+}));
+api.post('/proformas/from-quotation/:qid', can('proformas', 'write'), ah(async (req, res) => {
+  const q = await M.Quotation.findById(req.params.qid).populate('client').lean();
+  if (!q) return res.status(404).json({ error: 'Quotation not found' });
+  const site = (q.client?.sites || []).find((x) => x.name === q.site);
+  const items = q.items.map((it) => ({ description: `${it.service ? it.service + ' – ' : ''}${it.description || ''}`, qty: it.qty, rate: Math.round((it.rate || 0) * (1 - (it.disc || 0) / 100)) }));
+  if (q.travel) items.push({ description: 'Travel & conveyance', qty: 1, rate: q.travel });
+  const p = new M.Proforma({ number: await nextNumber('proforma'), client: q.client._id, quotation: q._id, site: q.site, placeOfSupply: site?.state || q.client.state, poRef: q.clientPO?.number, items, validTill: q.validTill, status: 'Issued' });
+  await recalcDoc(p, q.client); await p.save();
+  await log(req, `Proforma ${p.number} from ${q.number}`, 'Proforma', p._id);
+  res.json(p);
+}));
+api.post('/proformas/:id/convert', roles('admin', 'accounts'), ah(async (req, res) => {
+  const p = await M.Proforma.findById(req.params.id);
+  if (!p || p.status === 'Converted') return res.status(400).json({ error: 'Already converted' });
+  const inv = new M.Invoice({ number: 'DRAFT', status: 'Draft', client: p.client, workOrder: p.workOrder, quotation: p.quotation, proforma: p._id, poRef: p.poRef, placeOfSupply: p.placeOfSupply, site: p.site, items: p.items.map((i) => ({ description: i.description, sac: i.sac, qty: i.qty, rate: i.rate })) });
+  await A.recalcInvoice(inv); await inv.save();
+  p.status = 'Converted'; p.invoice = inv._id; await p.save();
+  await log(req, `Proforma ${p.number} → tax invoice draft`, 'Proforma', p._id);
+  res.json(inv);
+}));
+api.use('/proformas', crud(M.Proforma, 'proformas', {
+  search: ['number', 'poRef'], sort: { date: -1 }, populate: [{ path: 'client', select: 'name gstin state' }, { path: 'quotation', select: 'number' }, { path: 'invoice', select: 'number' }],
+  beforeCreate: async (b) => { b.number = await nextNumber('proforma'); b.status = b.status || 'Issued'; const d = new M.Proforma(b); await recalcDoc(d); return d.toObject(); },
+  beforeUpdate: async (d) => { if (d.status === 'Converted') return 'Converted proforma cannot be changed'; },
+  beforeSave: async (d) => { await recalcDoc(d); },
+}));
+
+// ======================= Purchase orders (to vendors) =======================
+async function recalcPO(po) {
+  const c = await getSetting('company');
+  (po.items || []).forEach((i) => { i.amount = Math.round((Number(i.qty) || 0) * (Number(i.rate) || 0)); });
+  po.taxable = (po.items || []).reduce((t, i) => t + (i.amount || 0), 0);
+  const tax = Math.round(po.taxable * (Number(po.gstRate ?? 18) / 100));
+  const same = !po.vendor?.state || String(po.vendor.state).toLowerCase() === String(c.state).toLowerCase();
+  Object.assign(po, same ? { cgst: Math.round(tax / 2), sgst: tax - Math.round(tax / 2), igst: 0 } : { cgst: 0, sgst: 0, igst: tax });
+  po.total = po.taxable + tax;
+  return po;
+}
+api.get('/purchaseorders/:id/pdf', can('purchaseorders'), ah(async (req, res) => {
+  const po = await M.PurchaseOrder.findById(req.params.id).populate('workOrder', 'number').lean();
+  if (!po) return res.status(404).end();
+  await pdf.purchaseOrderPdf(res, po);
+}));
+api.get('/vendors', can('purchaseorders'), ah(async (req, res) => {
+  const pos = await M.PurchaseOrder.find({ 'vendor.name': { $ne: null } }).sort({ date: -1 }).select('vendor').lean();
+  const m = new Map(); pos.forEach((p) => { const k = String(p.vendor.name).trim().toLowerCase(); if (!m.has(k)) m.set(k, p.vendor); });
+  res.json([...m.values()]);
+}));
+api.use('/purchaseorders', crud(M.PurchaseOrder, 'purchaseorders', {
+  search: ['number', 'vendor.name', 'reference'], sort: { date: -1 }, populate: [{ path: 'workOrder', select: 'number' }],
+  beforeCreate: async (b, req) => { b.number = await nextNumber('purchaseOrder', { date: b.date }); b.createdBy = req.user._id; const d = new M.PurchaseOrder(b); await recalcPO(d); return d.toObject(); },
+  beforeSave: async (d) => { await recalcPO(d); },
+}));
+
+// ======================= Party ledger & statements =======================
+async function ledgerFor(clientId, from, to) {
+  const client = await M.Client.findById(clientId).lean();
+  const invs = await M.Invoice.find({ client: clientId, status: { $nin: ['Draft', 'Cancelled'] } }).lean();
+  const pays = await M.Payment.find({ client: clientId }).populate('invoice', 'number').lean();
+  const ev = [];
+  for (const i of invs) {
+    ev.push({ date: i.date, particulars: `Tax invoice${i.revision ? ` (Rev. ${i.revision})` : ''}${i.workOrder ? '' : ''}`, ref: i.number, dr: i.total || 0, cr: 0, kind: 'Invoice', id: i._id });
+    for (const cn of i.creditNotes || []) ev.push({ date: cn.date, particulars: `Credit note – ${cn.reason || ''}`, ref: cn.number, dr: 0, cr: cn.amount || 0, kind: 'Credit note', id: i._id });
+  }
+  for (const p of pays) {
+    ev.push({ date: p.date, particulars: `Receipt – ${p.mode || ''}${p.advance && !p.invoice ? ' (advance)' : ''}${p.invoice?.number ? ` against ${p.invoice.number}` : ''}`, ref: p.ref || '', dr: 0, cr: p.amount || 0, kind: 'Receipt', id: p._id });
+    if (p.tds) ev.push({ date: p.date, particulars: `TDS deducted${p.invoice?.number ? ` – ${p.invoice.number}` : ''}`, ref: p.ref || '', dr: 0, cr: p.tds, kind: 'TDS', id: p._id });
+  }
+  ev.sort((a, b) => new Date(a.date) - new Date(b.date) || (b.dr - a.dr));
+  const f = from ? new Date(from) : new Date('2000-01-01'), t = to ? new Date(new Date(to).getTime() + 86399e3) : new Date();
+  let opening = 0;
+  ev.filter((e) => new Date(e.date) < f).forEach((e) => { opening += e.dr - e.cr; });
+  let bal = opening;
+  const rows = ev.filter((e) => new Date(e.date) >= f && new Date(e.date) <= t).map((e) => { bal += e.dr - e.cr; return { ...e, bal }; });
+  return { client, from: f, to: t, opening, rows, closing: bal, totalDr: rows.reduce((s, r) => s + r.dr, 0), totalCr: rows.reduce((s, r) => s + r.cr, 0) };
+}
+api.get('/ledger', can('ledger'), ah(async (req, res) => { // party-wise summary (outstanding statement)
+  const clients = await M.Client.find({}).select('name state creditDays').lean();
+  const invs = await M.Invoice.find({ status: { $nin: ['Draft', 'Cancelled'] } }).select('client total balance dueDate status').lean();
+  const pays = await M.Payment.find({}).select('client amount tds advance invoice').lean();
+  const now = Date.now();
+  res.json(clients.map((c) => {
+    const mine = invs.filter((i) => String(i.client) === String(c._id));
+    const pm = pays.filter((p) => String(p.client) === String(c._id));
+    const ageing = { d0: 0, d30: 0, d60: 0, d90: 0 };
+    mine.filter((i) => i.balance > 0).forEach((i) => { const d = (now - new Date(i.dueDate || now)) / 864e5; if (d <= 0) ageing.d0 += i.balance; else if (d <= 30) ageing.d30 += i.balance; else if (d <= 60) ageing.d60 += i.balance; else ageing.d90 += i.balance; });
+    const advance = pm.filter((p) => !p.invoice).reduce((t, p) => t + (p.amount || 0), 0);
+    return { _id: c._id, name: c.name, invoices: mine.length, billed: mine.reduce((t, i) => t + (i.total || 0), 0), received: pm.reduce((t, p) => t + (p.amount || 0) + (p.tds || 0), 0), outstanding: mine.reduce((t, i) => t + (i.balance || 0), 0) - advance, advance, ...ageing };
+  }).filter((r) => r.invoices || r.advance).sort((a, b) => b.outstanding - a.outstanding));
+}));
+api.get('/ledger/:clientId', can('ledger'), ah(async (req, res) => {
+  const L = await ledgerFor(req.params.clientId, req.query.from, req.query.to);
+  if (req.query.format === 'pdf') return pdf.ledgerPdf(res, { ...L, title: req.query.title === 'ledger' ? 'PARTY LEDGER' : 'STATEMENT OF ACCOUNT' });
+  if (req.query.format === 'csv') {
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [['Date', 'Particulars', 'Voucher', 'Debit', 'Credit', 'Balance'].join(','), [new Date(L.from).toLocaleDateString('en-GB'), 'Opening balance', '', '', '', L.opening].map(esc).join(','),
+      ...L.rows.map((r) => [new Date(r.date).toLocaleDateString('en-GB'), r.particulars, r.ref, r.dr || '', r.cr || '', r.bal].map(esc).join(',')), ['', 'Closing balance', '', L.totalDr, L.totalCr, L.closing].map(esc).join(',')];
+    res.setHeader('Content-Type', 'text/csv'); res.setHeader('Content-Disposition', `attachment; filename="ledger-${(L.client?.name || '').replace(/\W+/g, '_')}.csv"`);
+    return res.send(lines.join('\n'));
+  }
+  res.json(L);
+}));
+
+// ======================= Expenses: individual-wise list for payment approval =======================
+api.get('/expenses-by-person', can('expenses'), ah(async (req, res) => {
+  const f = { kind: 'Claim' }; if (req.user.role === 'engineer') f.engineer = req.user._id;
+  const ex = await M.Expense.find(f).populate('engineer', 'name').populate('job', 'number').sort({ date: -1 }).lean();
+  const m = new Map();
+  for (const e of ex) {
+    const k = String(e.engineer?._id || 'none');
+    const r = m.get(k) || { engineer: e.engineer || { name: '—' }, pending: 0, approved: 0, paid: 0, rejected: 0, count: 0, items: [] };
+    r.count++; r.items.push(e);
+    if (e.status === 'Pending') r.pending += e.amount || 0; else if (['Ops Approved', 'Approved'].includes(e.status)) r.approved += e.amount || 0; else if (e.status === 'Paid') r.paid += e.amount || 0; else r.rejected += e.amount || 0;
+    m.set(k, r);
+  }
+  res.json([...m.values()].sort((a, b) => (b.pending + b.approved) - (a.pending + a.approved)));
+}));
+api.post('/expenses/bulk', can('expenses', 'write'), ah(async (req, res) => {
+  const { ids = [], action } = req.body || {};
+  const ex = await M.Expense.find({ _id: { $in: ids } });
+  let n = 0;
+  for (const e of ex) {
+    if (action === 'approve' && ['ops', 'admin'].includes(req.user.role) && e.status === 'Pending') { e.status = req.user.role === 'ops' ? 'Ops Approved' : 'Approved'; n++; }
+    else if (action === 'reject' && ['ops', 'admin'].includes(req.user.role) && e.status === 'Pending') { e.status = 'Rejected'; n++; }
+    else if (action === 'pay' && ['accounts', 'admin'].includes(req.user.role) && ['Ops Approved', 'Approved'].includes(e.status)) { e.status = 'Paid'; n++; }
+    else continue;
+    await e.save();
+  }
+  await log(req, `Claims ${action}: ${n}`, 'Expense');
+  res.json({ done: n });
+}));
+
 api.post('/invoices/:id/payment', roles('admin', 'accounts'), ah(async (req, res) => {
   const inv = await M.Invoice.findById(req.params.id);
   if (inv.status === 'Draft') return res.status(400).json({ error: 'Issue the invoice first' });
@@ -802,7 +962,7 @@ api.post('/invoices/:id/remind', roles('admin', 'accounts'), ah(async (req, res)
   res.json({ ok: true, whatsappLink: c?.mobile ? `https://wa.me/91${c.mobile}?text=${encodeURIComponent(body)}` : null });
 }));
 api.use('/invoices', crud(M.Invoice, 'invoices', {
-  search: ['number', 'poRef'], populate: [{ path: 'client', select: 'name gstin state' }, { path: 'workOrder', select: 'number' }],
+  search: ['number', 'poRef'], populate: [{ path: 'client', select: 'name gstin state billingName billingAddress pan sites.name sites.address sites.state' }, { path: 'workOrder', select: 'number' }, { path: 'quotation', select: 'number' }, { path: 'proforma', select: 'number' }],
   scope: (req) => (isClient(req) ? { client: req.user.client, status: { $ne: 'Draft' } } : {}),
   beforeCreate: async (b) => { b.number = 'DRAFT'; b.status = 'Draft'; const inv = new M.Invoice(b); await A.recalcInvoice(inv); return inv.toObject(); },
   beforeUpdate: async (d) => { if (d.locked) return 'Invoice is locked after issue — use a credit note'; },

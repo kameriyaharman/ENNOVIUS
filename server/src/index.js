@@ -115,8 +115,12 @@ mongoose.connect(MONGO, { dbName: process.env.MONGO_DB || 'ennovius' }).then(asy
       for (const d of defs.templates) if (!list.some((t) => t.code === d.code)) { list.push(d); changed++; }
       if (changed) { await Setting.updateOne({ key: 'templates' }, { $set: { value: list } }); console.log(`templates updated (${changed})`); }
     }
+    const sv = await Setting.findOne({ key: 'services' }).lean();
+    if (sv && Array.isArray(sv.value)) { const add = defs.services.filter((x) => !sv.value.includes(x)); if (add.length) await Setting.updateOne({ key: 'services' }, { $set: { value: [...sv.value, ...add] } }); }
+    const co = await Setting.findOne({ key: 'company' }).lean();
+    if (co?.value && co.value.phone === '+91-9970406080') await Setting.updateOne({ key: 'company' }, { $set: { 'value.phone': defs.company.phone } });
     const nb = await Setting.findOne({ key: 'numbering' }).lean();
-    if (nb && nb.value && !nb.value.calReport) await Setting.updateOne({ key: 'numbering' }, { $set: { 'value.calReport': defs.numbering.calReport } });
+    if (nb && nb.value) { const miss = Object.keys(defs.numbering).filter((k) => !nb.value[k]); if (miss.length) await Setting.updateOne({ key: 'numbering' }, { $set: Object.fromEntries(miss.map((k) => [`value.${k}`, defs.numbering[k]])) }); }
   }
   // daily automations at 07:00 IST (01:30 UTC) + once on boot
   cron.schedule('30 1 * * *', () => dailyRun().then((r) => console.log('daily run', r)).catch(console.error));
